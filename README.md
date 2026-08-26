@@ -24,8 +24,10 @@ evaluates, gates decide advancement, humans decide material impact.
 3. Watch the gates: the hook blocks feature code without specs; the
    qa-reviewer must return COMPLIANT before a task is checked off.
 
-Requires: Node 18+ for the example stack; `YOUTUBE_API_KEY` in `.env`
-(never committed — see design.md R4).
+Requires: Node `^22.22.2 || ^24.15.0 || >=26.0.0` for the example stack (ESM;
+`package.json` pins the range the installed dev stack actually supports —
+jsdom 30 rejects Node 22.0.0–22.22.1 and all of 25); `YOUTUBE_API_KEY` in
+`.env` (`cp .env.example .env`, never committed — see design.md R4).
 
 ## Design lineage & evidence
 Workflow: GitHub Spec Kit (github.com/github/spec-kit) and AWS Kiro three-
