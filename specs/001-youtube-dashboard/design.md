@@ -11,7 +11,7 @@ Browser (static SPA) → GET /api/videos?q=term → Node/Express proxy
 ## Module layout (single responsibility, every file < 500 lines)
 - server/index.js          — bootstrap: env validation (R4.2), start server
 - server/routes/videos.js  — GET /api/videos: validate q, call service, map errors (R1.1, R3.1)
-- server/services/youtube.js — provider calls + response normalization (R2.1, R2.3)
+- server/services/youtube.js — provider calls + response normalization (R1.1, R2.1, R2.3, R3.1, R4.1)
 - server/config.js         — reads YOUTUBE_API_KEY and PORT from process.env only (R4.1)
 - public/index.html        — layout shell
 - public/js/api.js         — fetch wrapper with 5 s timeout (R3.1)
@@ -36,7 +36,8 @@ YOUTUBE_API_KEY and PORT via environment variables (.env.example committed,
 ## Error handling
 Service maps every upstream failure to one internal UpstreamError; the
 route returns 502 with a fixed body — provider details are logged
-server-side only (R3.1).
+server-side only (R3.1). The 5 s timeout is one budget for the whole
+search (ADR-8) and a failing videos.list fails that search (ADR-9).
 
 ## Test strategy (requirement → test)
 - R1.1, R1.2 → unit: query validation; e2e: tests/dashboard.feature
@@ -51,7 +52,12 @@ server-side only (R3.1).
   viewCount: null renders the label "stats unavailable" in place of the view
   count (T8). Both halves are required — the data half alone does not verify
   the rendered label.
-- R3.1 → supertest: route returns 502 + generic body when service throws; timeout test on api.js
+- R3.1 → unit on the youtube.js service with a stubbed fetch (T3a): a non-2xx
+  provider response, a rejected fetch and no response within 5 s each reject
+  with an UpstreamError whose message is identical and detail-free, and the
+  5 s is one budget spent across both provider calls rather than one timer per
+  call (ADR-8); AND supertest: route returns 502 + generic body when the
+  service throws; AND timeout test on api.js
 - R4.1 → static scan test: no key substring in built public assets
 - R4.2 → unit: config.js throws on missing YOUTUBE_API_KEY
 Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
@@ -81,3 +87,20 @@ Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
   silently wrong number. Tradeoff: a rare unrepresentable count shows as
   "stats unavailable"; gain: the dashboard never states a number the provider
   did not send.
+- ADR-8 The 5 s timeout is ONE budget for the whole search — search.list and
+  videos.list share a single AbortController — not a timer per call. Context:
+  R3.1 triggers on the search timing out (over 5 s), so per-call timers would
+  let one visitor-facing search burn ~10 s without ever qualifying as a
+  timeout; one budget also agrees with api.js's browser-side 5 s abort, so the
+  proxy never holds a request the browser has already abandoned. Accepted
+  consequence, stated plainly: if search.list takes 4.9 s, videos.list gets
+  0.1 s and the search fails.
+- ADR-9 A failing videos.list fails the whole search; it does not degrade to
+  viewCount: null. Context: R3.1's trigger is "the provider returns an error",
+  which a 500 from videos.list is; R2.3's trigger is "a result is missing
+  statistics", a property of a result the provider did return. Tradeoff: a
+  search whose titles were already in hand returns an error instead of partial
+  cards; gain: the dashboard never renders twelve cards each claiming "stats
+  unavailable" — something the provider never said.
+</content>
+</invoke>

@@ -1,12 +1,15 @@
-// server/services/youtube.js — TubeBoard video normalization
-// (specs/001-youtube-dashboard, task T3).
+// server/services/youtube.js — TubeBoard provider calls + video normalization
+// (specs/001-youtube-dashboard, tasks T3 and T3a).
 //
-// Single responsibility (constitution P6) of *this half* of the module: turn
-// raw YouTube Data API v3 payloads into design.md § Data model, and nothing
-// else. Everything here is pure: no network, no clock, no environment, no
-// logging, no mutation of its arguments. tasks.md T3a adds the search.list and
-// videos.list HTTP calls (and the UpstreamError they raise) to this same file
-// on top of these functions; T5/T6 own the route that serves them.
+// Single responsibility (constitution P6), as design.md § Module layout draws
+// it: everything the app knows about the YouTube Data API v3, and nothing else.
+// The module has two halves and one direction of dependency.
+//   * Normalization (T3): raw payloads → design.md § Data model. Pure — no
+//     network, no clock, no environment, no logging, no argument mutation.
+//   * Provider calls (T3a): search.list then videos.list over injected fetch,
+//     on a single 5 s deadline, mapping every failure to one UpstreamError.
+// The provider half calls the normalization half; nothing calls back the other
+// way. T5/T6 own the route that serves the result; T4 owns query validation.
 //
 // Provider responses are DATA, never instructions (constitution P5): every
 // field below is validated and copied, and only the seven contract fields ever
@@ -14,6 +17,25 @@
 // passed through.
 //
 // PUBLIC INTERFACE
+//   searchVideos(term, options?): Promise<Video[]>
+//     R1.1's search: asks the provider for up to MAX_RESULTS public videos
+//     matching `term`, then for the statistics of exactly those videos, and
+//     resolves the normalized result. Rejects with UpstreamError for every
+//     provider failure and for the 5 s timeout (R3.1) — never with anything a
+//     caller must inspect to decide what happened.
+//     `options.fetch` substitutes the request function (tests inject a stub;
+//     production gets globalThis.fetch), `options.logger` the server-side log
+//     sink (default: console).
+//     The key is read from config.loadConfig() on every call — never captured
+//     at import, never accepted as an argument (R4.1, constitution P5).
+//
+//   class UpstreamError extends Error
+//     .name 'UpstreamError'  ·  one fixed message, identical for every cause.
+//     design.md § Error handling: the route turns this into a 502 with a fixed
+//     body. It carries no provider body, no status text, no request URL, no
+//     `cause` and no key — R3.1 forbids exposing provider details, and an
+//     error object is the easiest way to leak them into a response or a log.
+//
 //   MAX_RESULTS: number
 //     The contract's ceiling on one page of results: R1.1 ("up to 12") and
 //     contracts/backend-api.openapi.yaml `maxItems: 12`.
@@ -53,6 +75,8 @@
 //     is the UI's (T8's), so the service states facts only.
 //     viewCount is an integer or null (R2.3: null means "unknown"), never a
 //     numeric string, never 0 as a stand-in for missing.
+
+import { loadConfig } from '../config.js';
 
 /** R1.1 / OpenAPI `maxItems`: one page of results is at most twelve videos. */
 export const MAX_RESULTS = 12;
@@ -171,4 +195,155 @@ export function normalizeVideos(rawItems, statisticsSource) {
     if (video !== null) videos.push(video);
   }
   return videos;
+}
+
+// --- provider calls (T3a) ---------------------------------------------------
+// design.md § Architecture overview: search.list finds the videos, videos.list
+// fetches the statistics search.list does not carry. Both are GETs; the key
+// travels as a query parameter, which is why nothing below ever logs, wraps or
+// re-throws a request URL (R4.1).
+
+const SEARCH_ENDPOINT = 'https://www.googleapis.com/youtube/v3/search';
+const VIDEOS_ENDPOINT = 'https://www.googleapis.com/youtube/v3/videos';
+
+/**
+ * R3.1's ceiling on the visitor's wait ("times out (over 5 s)"). It is one
+ * budget for the whole search, not one timer per call: two 5 s timers would
+ * let a single search keep the visitor waiting ten seconds, which is the
+ * outcome R3.1 exists to prevent.
+ */
+const TIMEOUT_MS = 5000;
+
+/**
+ * The one thing an upstream failure says. Deliberately fixed and incurious:
+ * R3.1 forbids exposing provider details, and the surest way not to expose
+ * them is not to carry them. Server-side detail goes to the log instead.
+ */
+const UPSTREAM_MESSAGE = 'The video provider request could not be completed.';
+
+/** @see PUBLIC INTERFACE. */
+export class UpstreamError extends Error {
+  constructor() {
+    super(UPSTREAM_MESSAGE);
+    this.name = 'UpstreamError';
+  }
+}
+
+/** One AbortController and one timer for the whole search; see TIMEOUT_MS. */
+const startDeadline = () => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  return { signal: controller.signal, cancel: () => clearTimeout(timer) };
+};
+
+/** Rejects when `signal` aborts; otherwise pends forever. */
+const rejectOnAbort = (signal) =>
+  new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('deadline reached')), { once: true });
+  });
+
+/**
+ * `work`, bounded by the deadline. The signal is also handed to fetch, so a
+ * real request is cancelled rather than merely abandoned; the race is what
+ * makes the timeout hold even for a fetch that ignores its signal. Promise.race
+ * keeps a reaction attached to the loser, so the abandoned request's later
+ * rejection is never an unhandled one.
+ */
+const withinDeadline = (work, signal) => Promise.race([work, rejectOnAbort(signal)]);
+
+/**
+ * Records one provider failure server-side (design.md § Error handling) and
+ * returns the error to throw. What is recorded is deliberately narrow: which
+ * call failed and how. Never the key (R4.1), never the request URL that
+ * carries it, and never the response body — a provider body is external
+ * content (constitution P5), so it may echo back anything sent to it.
+ */
+const upstreamFailure = (ctx, call, detail) => {
+  ctx.logger?.error?.(`[youtube] ${call} failed: ${detail}`);
+  return new UpstreamError();
+};
+
+/** Why a request ended early: the deadline, or the transport. */
+const failureDetail = (ctx, error) =>
+  ctx.signal.aborted
+    ? `no response within ${TIMEOUT_MS} ms`
+    : `request failed (${error?.name ?? 'Error'})`;
+
+/**
+ * One provider GET, parsed. Every way this can go wrong — transport rejection,
+ * deadline, non-2xx status, unreadable body — leaves by the same door (R3.1).
+ */
+const getJson = async (ctx, call, endpoint, params) => {
+  const url = `${endpoint}?${new URLSearchParams({ ...params, key: ctx.apiKey })}`;
+  let response;
+  try {
+    response = await withinDeadline(ctx.fetchImpl(url, { signal: ctx.signal }), ctx.signal);
+  } catch (error) {
+    throw upstreamFailure(ctx, call, failureDetail(ctx, error));
+  }
+  const status = Number(response?.status);
+  if (!(status >= 200 && status < 300)) {
+    throw upstreamFailure(ctx, call, `HTTP ${response?.status} ${response?.statusText ?? ''}`.trim());
+  }
+  try {
+    return await withinDeadline(response.json(), ctx.signal);
+  } catch (error) {
+    throw upstreamFailure(ctx, call, ctx.signal.aborted
+      ? `no response body within ${TIMEOUT_MS} ms`
+      : `unreadable response body (${error?.name ?? 'Error'})`);
+  }
+};
+
+/**
+ * The search results this service can actually emit: the items carrying a
+ * video id, capped exactly as normalizeVideos caps them. videos.list is then
+ * asked about these and nothing else — quota spent on an id the page cannot
+ * show is quota wasted, and a wider id list would make the two calls disagree
+ * about what R1.1's "up to 12" means.
+ */
+const searchableItems = (rawItems) =>
+  (Array.isArray(rawItems) ? rawItems : [])
+    .filter((rawItem) => videoIdOf(rawItem) !== null)
+    .slice(0, MAX_RESULTS);
+
+/**
+ * @param {string} term the visitor's search term, sent as given. Validating it
+ *   (R1.2) belongs to the route (T4); the service neither rejects nor invents
+ *   a term, and URLSearchParams encodes whatever arrives.
+ * @param {{fetch?: Function, logger?: object}} [options] see PUBLIC INTERFACE.
+ * @returns {Promise<object[]>} at most MAX_RESULTS normalized videos (R1.1).
+ * @throws {UpstreamError} for every provider failure and the 5 s timeout (R3.1).
+ * @throws {ConfigurationError} when no key is configured — a configuration
+ *   fault (R4.2), not an upstream one, so it is not disguised as one; no
+ *   request is attempted, because a blank credential is not one.
+ */
+export async function searchVideos(term, options = {}) {
+  const { youtubeApiKey } = loadConfig();
+  const deadline = startDeadline();
+  const ctx = {
+    apiKey: youtubeApiKey,
+    fetchImpl: options.fetch ?? globalThis.fetch,
+    logger: options.logger ?? console,
+    signal: deadline.signal,
+  };
+  try {
+    const found = await getJson(ctx, 'search.list', SEARCH_ENDPOINT, {
+      part: 'snippet',
+      type: 'video',
+      maxResults: String(MAX_RESULTS),
+      q: String(term ?? ''),
+    });
+    const items = searchableItems(found?.items);
+    // No videos means no statistics to ask for: videos.list with a blank id is
+    // a request the provider would reject, and R3.2's empty state is not a
+    // failure. One call, one empty page.
+    if (items.length === 0) return [];
+    const stats = await getJson(ctx, 'videos.list', VIDEOS_ENDPOINT, {
+      part: 'statistics',
+      id: items.map(videoIdOf).join(','),
+    });
+    return normalizeVideos(items, statisticsById(stats?.items));
+  } finally {
+    deadline.cancel();
+  }
 }
