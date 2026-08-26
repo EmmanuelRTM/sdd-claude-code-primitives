@@ -20,6 +20,10 @@ Browser (static SPA) → GET /api/videos?q=term → Node/Express proxy
 
 ## Data model (normalized video)
 { id, title, channelTitle, publishedAt, thumbnailUrl, viewCount|null, url }
+String fields are always present: '' is the "provider offered nothing usable"
+value for publishedAt and thumbnailUrl (ADR-5, ADR-6). viewCount is an exact
+non-negative integer, or null for unknown (ADR-7). User-facing wording for
+unknowns (R2.3's "stats unavailable") belongs to ui.js, not to the service.
 
 ## API contract
 See contracts/backend-api.openapi.yaml (source of truth for the proxy).
@@ -37,7 +41,16 @@ server-side only (R3.1).
 ## Test strategy (requirement → test)
 - R1.1, R1.2 → unit: query validation; e2e: tests/dashboard.feature
 - R1.3, R3.2 → DOM tests on ui.js states
-- R2.1, R2.3 → unit: youtube.js normalization with and without statistics
+- R2.1 → unit: youtube.js normalization with and without statistics; DOM test
+  on ui.js that a card renders thumbnail, title, channel, publish date and
+  view count (T8)
+- R2.2 → DOM test on ui.js: card link targets youtube.com/watch?v=<id> and
+  opens in a new tab (T10)
+- R2.3 → unit: youtube.js normalization yields viewCount null when statistics
+  are absent or unusable; AND DOM test on ui.js that a video with
+  viewCount: null renders the label "stats unavailable" in place of the view
+  count (T8). Both halves are required — the data half alone does not verify
+  the rendered label.
 - R3.1 → supertest: route returns 502 + generic body when service throws; timeout test on api.js
 - R4.1 → static scan test: no key substring in built public assets
 - R4.2 → unit: config.js throws on missing YOUTUBE_API_KEY
@@ -47,3 +60,24 @@ Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
 - ADR-1 Proxy over browser-direct calls — tradeoff: one extra hop; gain: R4 satisfiable at all.
 - ADR-2 Vanilla JS over a framework — audience is beginners; fewer moving parts. Revisit if UI grows.
 - ADR-3 Alternative considered: keyless channel RSS feeds — rejected: no keyword search (breaks R1).
+- ADR-4 Contract stays on OpenAPI 3.0.3; nullability is `nullable: true`, not
+  the JSON-Schema `type: [integer, "null"]` form (3.1 only, which made the
+  document invalid under its own declared version). Tradeoff: 3.0.x nullability
+  is clumsier than 3.1's; gain: a one-line fix with no toolchain change and no
+  shift in `format`/validation semantics for the rest of the file.
+- ADR-5 A missing publishedAt or thumbnailUrl normalizes to '' — tradeoff:
+  consumers must test for '' and `format` is unasserted for that value; gain:
+  the field stays present and a string, so the contract's `required` and `type`
+  both still hold. Rejected: undefined (JSON.stringify drops it, breaking
+  `required`), null (breaks `type: string`), deriving a CDN thumbnail URL
+  (would assert a URL the provider never returned), dropping the video
+  (contradicts R1.1's "display them as cards").
+- ADR-6 Thumbnail selection is widest-by-declared-width, falling back to
+  nominal width (maxres > standard > high > medium > default) when an entry
+  omits one, and entries with no usable url are skipped. Rejected "always
+  medium": some provider items offer only the default size.
+- ADR-7 viewCount is strict — a value that cannot be represented as an exact
+  non-negative JS integer normalizes to null (unknown, R2.3) rather than a
+  silently wrong number. Tradeoff: a rare unrepresentable count shows as
+  "stats unavailable"; gain: the dashboard never states a number the provider
+  did not send.

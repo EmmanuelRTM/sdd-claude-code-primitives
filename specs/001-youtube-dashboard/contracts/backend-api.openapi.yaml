@@ -27,9 +27,37 @@ paths:
                         id: { type: string }
                         title: { type: string }
                         channelTitle: { type: string }
-                        publishedAt: { type: string, format: date-time }
-                        thumbnailUrl: { type: string, format: uri }
-                        viewCount: { type: [integer, "null"] }
+                        publishedAt:
+                          type: string
+                          format: date-time
+                          description: >-
+                            RFC 3339 publish timestamp, or "" in the degenerate
+                            case where the provider item carries no usable
+                            publish date. The field is always present and always
+                            a string — never null, never absent — so `type` and
+                            `required` hold; `format` is annotation-only in OAS
+                            3.0.3 and is not asserted for the empty value.
+                            Consumers must read "" as "unknown" (design.md
+                            ADR-5).
+                        thumbnailUrl:
+                          type: string
+                          format: uri
+                          description: >-
+                            URL of the widest thumbnail the provider offered, or
+                            "" when it offered none usable. Same degenerate-case
+                            rule as publishedAt — present, string, never null or
+                            absent — and no URL is ever derived or invented
+                            (design.md ADR-5, ADR-6).
+                        viewCount:
+                          type: integer
+                          minimum: 0
+                          nullable: true
+                          description: >-
+                            Exact view count, or null when the provider sent
+                            none or sent a value that cannot be represented
+                            exactly (R2.3 — the card then renders "stats
+                            unavailable"). null is never replaced by 0
+                            (design.md ADR-7).
                         url: { type: string, format: uri }
         "400": { description: "Invalid query (R1.2)" }
         "502": { description: "Upstream failure, generic body only (R3.1)" }
