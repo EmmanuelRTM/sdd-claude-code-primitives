@@ -2,7 +2,7 @@
 Rule: test first, one task per diff, cite requirement IDs. [P] = parallelizable.
 
 - [x] T1  Scaffold: npm init, Vitest+Supertest+jsdom, folder layout from design.md; commit .env.example (satisfies: setup for all)
-- [ ] T2  Test-first config: test that config.js throws without YOUTUBE_API_KEY → implement config.js (R4.2)
+- [x] T2  Test-first config: test that config.js throws without YOUTUBE_API_KEY → implement config.js (R4.2)
 - [ ] T3 [P] Test-first normalization: youtube.js maps raw items to the data model; case with missing statistics → "viewCount: null" (R2.1, R2.3)
 - [ ] T4 [P] Test-first validation: GET /api/videos returns 400 on empty/whitespace q (R1.2)
 - [ ] T5  Route happy path: supertest with mocked service returns 12 normalized videos (R1.1)
