@@ -1,0 +1,35 @@
+openapi: 3.0.3
+info: { title: TubeBoard proxy API, version: 1.0.0 }
+paths:
+  /api/videos:
+    get:
+      summary: Search public YouTube videos (server-side key, R4)
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "200":
+          description: Up to 12 normalized videos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  videos:
+                    type: array
+                    maxItems: 12
+                    items:
+                      type: object
+                      required: [id, title, channelTitle, publishedAt, thumbnailUrl, url]
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        channelTitle: { type: string }
+                        publishedAt: { type: string, format: date-time }
+                        thumbnailUrl: { type: string, format: uri }
+                        viewCount: { type: [integer, "null"] }
+                        url: { type: string, format: uri }
+        "400": { description: "Invalid query (R1.2)" }
+        "502": { description: "Upstream failure, generic body only (R3.1)" }
