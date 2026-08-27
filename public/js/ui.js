@@ -23,11 +23,13 @@
 // nothing else — T11's scan of public/ is the enforcement.
 //
 // PUBLIC INTERFACE
-//   createUi(options?): { showLoading, showResults, showEmpty, showFailure }
+//   createUi(options?): { showLoading, showResults, showEmpty, showFailure,
+//                         showPrompt }
 //     Binds to the shell's three hooks once and returns the four states a
-//     search can be in. Exactly one of them is on screen at a time: each first
-//     clears both regions, then renders its own content, so no state is ever
-//     layered on the last one's leftovers.
+//     search can be in, plus the one answer to a submission that never became
+//     a search (showPrompt, R1.2). Exactly one of the four states is on screen
+//     at a time: each first clears both regions, then renders its own content,
+//     so no state is ever layered on the last one's leftovers.
 //     `options.root` is the Document or Element to render inside (default:
 //     globalThis.document — the page in a browser, a parsed shell in a test).
 //     THROWS if the root is missing a region it would render into: rendering
@@ -51,6 +53,13 @@
 //                          inserted as TEXT and in full.
 //     showFailure()        R3.1 — the failure copy and a retry control. Takes
 //                          NOTHING: see WHAT A FAILURE MAY SAY.
+//     showPrompt()         R1.2 — "Enter a search term". THE ONE THAT CLEARS
+//                          NOTHING: the requirement says the current view is
+//                          KEPT, so the results region and the submit control
+//                          are left exactly as they were and only the message
+//                          slot is written. Nothing was searched, so no state
+//                          of a search has ended (T9 wires it, and issues no
+//                          request at all on this path).
 //
 // WHAT A FAILURE MAY SAY. R3.1 forbids exposing provider error details, and
 // api.js's SearchError carries three things: a fixed message, a `code` that is
@@ -78,9 +87,11 @@
 // R5/R6 are a PENDING, UNAPPROVED amendment); the card's youtube.com link and
 // its new tab (T10 — a card is queried by `data-role`, so its contents can be
 // wrapped in an anchor without disturbing anything here; note that T10 owns
-// checking `video.url`'s scheme before it becomes an href); R1.2's "Enter a
-// search term", which belongs to the submit path T9 wires and can reuse the
-// message slot below; and any styling — this module ships structure, not CSS.
+// checking `video.url`'s scheme before it becomes an href); and any styling —
+// this module ships structure, not CSS. R1.2's "Enter a search term" is here
+// as of T9, in the message slot the note above always reserved for it: WHEN it
+// is shown is the submit path's decision, but the WORDS are visitor-facing and
+// no visitor-facing word is defined outside this module.
 
 /**
  * The shell's hooks (public/index.html). A `data-role` is the stable name; an
@@ -94,14 +105,15 @@ const SELECTORS = Object.freeze({
 });
 
 /**
- * Everything a visitor reads. FAILURE and STATS_UNAVAILABLE are transcribed
- * character for character from requirements.md (R3.1, R2.3), as is
- * emptyMessage's sentence (R3.2); LOADING and RETRY are this module's own
+ * Everything a visitor reads. PROMPT, FAILURE and STATS_UNAVAILABLE are
+ * transcribed character for character from requirements.md (R1.2, R3.1, R2.3),
+ * as is emptyMessage's sentence (R3.2); LOADING and RETRY are this module's own
  * wording, since R1.3 requires an indicator and R3.1 a control without fixing
  * either one's words.
  */
 const COPY = Object.freeze({
   LOADING: 'Searching…',
+  PROMPT: 'Enter a search term',
   FAILURE: "Couldn't load videos — try again",
   RETRY: 'Retry',
   STATS_UNAVAILABLE: 'stats unavailable',
@@ -217,7 +229,9 @@ const retryControl = (doc) => {
 /**
  * @param {{root?: Document|Element}} [options] see PUBLIC INTERFACE.
  * @returns {{showLoading: Function, showResults: Function, showEmpty: Function,
- *            showFailure: Function}} the four states of a search.
+ *            showFailure: Function, showPrompt: Function}} the four states a
+ *            search can be in, plus the one answer to a submission that never
+ *            became a search (showPrompt, R1.2).
  * @throws {Error} when `root` lacks a region this module renders into.
  */
 export function createUi(options = {}) {
@@ -266,6 +280,19 @@ export function createUi(options = {}) {
     showFailure() {
       reset(false);
       status.append(element(doc, 'p', 'message', COPY.FAILURE), retryControl(doc));
+    },
+
+    /**
+     * R1.2 — the message, and the view left exactly as it is. It does NOT call
+     * reset: the requirement says the current view is KEPT, so the cards of
+     * the last search stay on screen, and the submit control keeps whatever
+     * state it had — re-enabling it here would re-enable it in the middle of a
+     * search that is still running, which is precisely what R1.3 forbids.
+     * Only the message slot is written, so the prompt cannot pile up when a
+     * visitor submits an empty term twice.
+     */
+    showPrompt() {
+      status.replaceChildren(element(doc, 'p', 'message', COPY.PROMPT));
     },
   };
 }
