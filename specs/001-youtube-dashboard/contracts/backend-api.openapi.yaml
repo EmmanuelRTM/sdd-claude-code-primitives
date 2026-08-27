@@ -1,7 +1,26 @@
 openapi: 3.0.3
-info: { title: TubeBoard proxy API, version: 1.0.0 }
+info:
+  title: TubeBoard proxy API
+  version: 1.0.0
+  description: >-
+    Two responses of the ASSEMBLED app (server/index.js, T6a) are declared under
+    components/responses rather than on an operation: NotFound (404,
+    `not_found`) for any unmatched path, and InternalError (500,
+    `internal_error`) for an unexpected failure outside the videos router. They
+    are app-level; /api/videos itself never answers either — its outcomes are
+    the 200, 400 and 502 below — so listing them on that operation would state
+    something untrue about it. Both reuse ErrorEnvelope and pin `error` per
+    status exactly as 400 and 502 do (design.md ADR-10).
 paths:
   /api/videos:
+    description: >-
+      GET is the only operation this path declares and the only one the
+      implementation writes. Two other observable responses are Express's, not
+      the implementation's: OPTIONS /api/videos gets Express's automatic OPTIONS
+      response (200, an `Allow` header and the body `GET, HEAD`), and HEAD is
+      served by the GET operation below with the body discarded. POST, PUT and
+      DELETE match no route and fall through to the app-level 404
+      (components/responses/NotFound).
     get:
       summary: Search public YouTube videos (server-side key, R4)
       parameters:
@@ -104,3 +123,34 @@ components:
           description: >-
             Developer-facing diagnostic, fixed per status. Never the
             visitor-facing wording of R1.2 or R3.1 — that copy is ui.js's.
+  responses:
+    NotFound:
+      description: >-
+        APP-LEVEL, not an outcome of any operation above: no resource is served
+        at the requested path. The assembled app's last matching layer answers
+        it for every path no layer above claimed — an unknown URL, and POST, PUT
+        or DELETE on /api/videos. One fixed body, echoing no part of the
+        request, not even the path, because a reflected path is how a 404
+        becomes a reflection vector (design.md ADR-10, constitution P5).
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ErrorEnvelope"
+              - properties: { error: { enum: [not_found] } }
+    InternalError:
+      description: >-
+        APP-LEVEL, not an outcome of any operation above: an unexpected failure
+        of something mounted OUTSIDE the videos router — the static files,
+        app-level middleware, Express's own routing. It exists so such a failure
+        cannot reach Express's default handler, which answers HTML carrying the
+        error message, its stack and absolute server paths. The body is built
+        from nothing about the error and carries no digit; the error itself goes
+        to the server log only (design.md § Error handling, ADR-10). A failure
+        of GET /api/videos is the 502 above, never this.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/ErrorEnvelope"
+              - properties: { error: { enum: [internal_error] } }

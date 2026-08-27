@@ -179,20 +179,55 @@ const createSearchHandler = (search) => async (req, res) => {
 };
 
 /**
+ * The error channel of `logger`, or the global console's when the injected
+ * logger has none. EXPLICIT, not silent: an optional call
+ * (`logger?.error?.(...)`) accepts a sink with no error channel without a word,
+ * and then "provider details are logged server-side only" holds vacuously —
+ * no detail in the response and none in a log either. A partial logger loses
+ * the channel it did not provide, never the message.
+ */
+const errorSink = (logger) =>
+  typeof logger?.error === 'function'
+    ? (...args) => logger.error(...args)
+    : (...args) => console.error(...args);
+
+/**
  * The chain's last link (R3.1). FOUR parameters, because that arity is how
  * Express tells an error handler from ordinary middleware — `next` is unused
  * and must stay declared.
  *
  * It runs for every way the search can fail: the service's own UpstreamError,
  * an unexpected error from a bug above it, a synchronous throw, and a rejection
- * that is not an Error at all (Express 5 substitutes an Error for a falsy
- * rejection value, so even that arrives here). All four leave as one body.
+ * that is not an Error at all (Express 5 forwards a truthy rejection value
+ * verbatim and substitutes an Error only for a falsy one, so either way it
+ * arrives here). All four leave as one body.
+ *
+ * IT ANSWERS FIRST AND LOGS SECOND, and that ORDER is the guard. The log is a
+ * side channel: whether it succeeds must not decide what the visitor receives.
+ * With the order reversed, a sink whose .error throws — a closed stream, a full
+ * disk — took this handler down before res.status(502) ran, and Express's
+ * default handler answered instead: HTML with a stack, absolute paths and
+ * whatever the search failure carried, which is exactly what R3.1 forbids.
+ * There is no try/catch around the log on top of the ordering: the 502 is
+ * already written, so a throwing sink changes nothing the visitor can observe,
+ * and in the assembled app (server/index.js) that throw lands in the app-level
+ * error handler, which records it — a swallowing catch here would only hide it.
+ *
+ * No res.headersSent guard, deliberately: nothing above this handler can have
+ * begun a response and then failed — the search handler awaits before it writes
+ * — so the branch is unreachable through this router's public interface, and an
+ * unreachable branch is untested code. (The bootstrap's app-level handler does
+ * carry one: server/index.js accepts caller-supplied middleware, which makes
+ * the case reachable there, and tests it.)
  *
  * @see PUBLIC INTERFACE — the upstream error handler.
  */
-const createUpstreamErrorHandler = (logger) => (error, req, res, _next) => {
-  logger?.error?.(UPSTREAM_LOG_PREFIX, error);
-  res.status(502).json(UPSTREAM_ERROR_BODY);
+const createUpstreamErrorHandler = (logger) => {
+  const report = errorSink(logger);
+  return (error, req, res, _next) => {
+    res.status(502).json(UPSTREAM_ERROR_BODY);
+    report(UPSTREAM_LOG_PREFIX, error);
+  };
 };
 
 /** @see PUBLIC INTERFACE. */

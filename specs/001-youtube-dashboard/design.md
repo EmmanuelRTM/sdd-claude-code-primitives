@@ -30,6 +30,15 @@ See contracts/backend-api.openapi.yaml (source of truth for the proxy).
 Errors: 400 invalid query · 502 upstream failure (generic message only).
 Both carry the same fixed ErrorEnvelope body — `{ error, message }`, two
 strings, nothing else (ADR-10).
+Two further responses belong to the assembled APP, not to /api/videos, and are
+therefore declared under components/responses rather than on that operation
+(which never answers either): 404 `not_found` for any unmatched path —
+including POST, PUT or DELETE on /api/videos — and 500 `internal_error` for an
+unexpected failure outside the videos router (T6a). Same envelope, same
+fixed-body rule. OPTIONS /api/videos answers 200 with an `Allow` header and the
+body `GET, HEAD`: that is Express's automatic OPTIONS response, not written by
+this implementation and not a declared operation — noted in the contract's
+path-item description so a reader is not surprised by it.
 
 ## Configuration & secrets
 YOUTUBE_API_KEY and PORT via environment variables (.env.example committed,
@@ -40,6 +49,15 @@ Service maps every upstream failure to one internal UpstreamError; the
 route returns 502 with a fixed body — provider details are logged
 server-side only (R3.1). The 5 s timeout is one budget for the whole
 search (ADR-8) and a failing videos.list fails that search (ADR-9).
+The bootstrap closes the two exits the route cannot see, since Express walks
+only forward and the router's handler catches only the route's own failures
+(T6a): an unmatched path is the fixed 404 `not_found`, and any unexpected
+failure of what is mounted around the router — static files, injected
+middleware, Express's own routing — is the fixed 500 `internal_error`, answered
+before it is logged and with the error itself handed whole to the log only.
+Without that handler such a failure reached Express's default handler, which
+answers HTML carrying the error message, its stack and absolute repository
+paths.
 
 ## Test strategy (requirement → test)
 - R1.1, R1.2 → unit: query validation; e2e: tests/dashboard.feature
@@ -65,6 +83,13 @@ search (ADR-8) and a failing videos.list fails that search (ADR-9).
 - Contract-only rules (`maxLength: 100` and `type: string` on `q`) → tested in
   T4, but their provenance chain starts at the contract, not at an EARS
   requirement: see ADR-10's known traceability limitation (P7).
+- App-level 404 `not_found` and 500 `internal_error` (contract
+  components/responses) → supertest in T6a's tests/server.app.test.js: an unknown path,
+  and middleware that throws or calls next(error), each answer the envelope
+  with that code and no stack, absolute path or error message — while the
+  route's own 200, 400 and 502 keep standing. Same provenance limitation as the
+  line above: contract/design → test → code, with no EARS requirement behind
+  them.
 Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
 
 ## ADRs
@@ -111,22 +136,29 @@ Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
   both strings, both required, no other property
   (contracts/backend-api.openapi.yaml → components/schemas/ErrorEnvelope).
   `error` is a stable machine-readable code fixed per status — `invalid_query`
-  for 400 (as implemented in T4), `upstream_error` for 502 (T6) — and `message`
-  is a fixed developer-facing diagnostic, never the visitor-facing copy of R1.2
-  or R3.1, which stays in ui.js. Two rules make the envelope worth writing down:
-  the body is byte-identical for every rejection of the same class, and it
-  echoes no part of the request. Context: echoing input back is exactly how a
-  validation error becomes a reflection vector (P5 treats the query as
-  untrusted data), and a body that varies with the request cannot be asserted
-  to be free of leaks, whereas a fixed one can — T4's tests already pin that
-  all fourteen rejected queries receive one identical body with no stack, no
-  file path, no provider name and no key. One shape rather than two also means
+  for 400 (as implemented in T4), `upstream_error` for 502 (T6), and, for the
+  two responses the bootstrap adds AROUND the route, `not_found` for 404 (any
+  unmatched path) and `internal_error` for 500 (an unexpected failure outside
+  the videos router), both T6a — and `message` is a fixed developer-facing
+  diagnostic, never the visitor-facing copy of R1.2 or R3.1, which stays in
+  ui.js. Two rules make the envelope worth writing down: the body is
+  byte-identical for every rejection of the same class, and it echoes no part
+  of the request. Context: echoing input back is exactly how a validation error
+  becomes a reflection vector (P5 treats the query as untrusted data), and a
+  body that varies with the request cannot be asserted to be free of leaks,
+  whereas a fixed one can — T4's tests already pin that all fourteen rejected
+  queries receive one identical body with no stack, no file path, no provider
+  name and no key, and the 404 likewise echoes not even the path that missed.
+  One shape across all four statuses rather than one per status also means
   T7–T9 branch on `error` alone, and gives T6's 502 its shape before it is
   written. Tradeoff, stated not hidden: the client cannot learn from the
-  response which rule it broke (the code is per status, not per case) and a
-  502 says nothing about the upstream cause; both details live in the server
-  log only. Rejected: per-case codes or a field list (hands a prober the shape
-  of the validation), and prose-only bodies (nothing stable to branch on).
+  response which rule it broke (the code is per status, not per case) and a 502
+  says nothing about the upstream cause; both details live in the server log
+  only. Rejected: per-case codes or a field list (hands a prober the shape of
+  the validation), and prose-only bodies (nothing stable to branch on). The 404
+  and 500 are declared under components/responses, NOT on the /api/videos
+  operation: they are the assembled app's, that operation answers neither, and
+  listing them there would state something untrue about it.
   Known traceability limitation (P7): the contract's three rules on `q` do not
   all trace back to an EARS requirement. Empty and whitespace-only rejection is
   R1.2; the `maxLength: 100` rejection and the non-string (repeated `?q=`)
@@ -134,6 +166,7 @@ Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
   requirement for either (R5 is pending Amendment A1 and, being about the
   browser truncating before it sends, would not cover the server's refusal
   anyway). Both rules are implemented and tested in T4, so the chain is
-  contract → test → code rather than requirement → test → code. Recorded here
-  rather than fixed: requirements.md carries a pending amendment and is the
-  spec-writer's artifact, not the architect's, to change.
+  contract → test → code rather than requirement → test → code. The app-level
+  404 and 500 share that limitation, with the chain contract/design → test →
+  code. Recorded here rather than fixed: requirements.md carries a pending
+  amendment and is the spec-writer's artifact, not the architect's, to change.

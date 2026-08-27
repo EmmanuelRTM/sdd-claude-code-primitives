@@ -252,6 +252,62 @@ describe('T6 the detail the response withholds is written to the server log (R3.
   });
 });
 
+// --- T6a carry-forward: the log sink cannot preempt the response -----------
+// Found reviewing T6: the handler logged BEFORE it answered, so a logger whose
+// .error throws took the handler down before res.status(502) ran, and the
+// visitor got Express's default 500 — HTML with a stack, an absolute path and
+// whatever the error carried. Not reachable through the provider today (the
+// production default is the global console), but the response must not depend
+// on a side channel succeeding: R3.1's 502 is the contract's, and the log is
+// where detail goes afterwards.
+describe('T6a a failing or absent log sink still yields the fixed 502 (R3.1)', () => {
+  /** A sink that fails the way a real one does — a full disk, a closed stream. */
+  const throwingLogger = () => ({
+    error: vi.fn(() => {
+      throw new TypeError(`log sink unavailable [${DETAIL_MARKER}] key=${KEY_MARKER} at ${REPO_ROOT}/x.js:1:2`);
+    }),
+  });
+
+  it('answers the contract 502 when the logger throws', async () => {
+    const logger = throwingLogger();
+
+    const response = await failWith(AN_UNEXPECTED_ERROR, logger);
+
+    expect(logger.error).toHaveBeenCalledTimes(1); // the log really was attempted
+    expect(response.status).toBe(502);
+    expect(response.headers['content-type']).toMatch(/^application\/json/);
+    expect(response.body.error).toBe('upstream_error');
+  });
+
+  it('leaks nothing of the search failure or of the log failure when the logger throws', async () => {
+    const raw = (await failWith(AN_UNEXPECTED_ERROR, throwingLogger())).text ?? '';
+
+    expect(raw).not.toMatch(/\bat\s+\S+[\s(]\S*:\d+:\d+/);
+    expect(raw).not.toContain(REPO_ROOT);
+    expect(raw).not.toContain('node_modules');
+    expect(raw).not.toContain(KEY_MARKER);
+    expect(raw).not.toContain(DETAIL_MARKER);
+    expect(raw).not.toContain('TypeError');
+  });
+
+  it('falls back to console, audibly, when the injected logger has no error channel', async () => {
+    // `logger?.error?.()` accepted such a logger in silence, which let "details
+    // only in the server log" hold vacuously: no response detail, and no log
+    // either. The fallback is now explicit.
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await failWith(AN_UNEXPECTED_ERROR, { warn: vi.fn() });
+
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(String(consoleError.mock.calls[0])).toContain(DETAIL_MARKER);
+      expect(response.status).toBe(502);
+      expect(response.body.error).toBe('upstream_error');
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+});
+
 describe('T6 mapping a failure does not disturb what the route already refuses', () => {
   it('still answers 400 — not 502 — for an invalid query, and runs no search', async () => {
     const search = FAILURE_MODES[AN_UNEXPECTED_ERROR]();
