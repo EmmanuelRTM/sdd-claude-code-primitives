@@ -26,12 +26,14 @@
 // in a test name or a comment would keep this suite green with the docblock
 // gone.
 //
-// DELIBERATELY NOT TESTED HERE, so nothing reds when later tasks land: the
-// card's youtube.com link and its new tab (T10 — every card query below goes
-// through a data-role, so wrapping a card's contents in an anchor reds
-// nothing, and T10 owns checking `video.url`'s scheme before it becomes an
-// href); the credential scan of public/ (T11); and the end-to-end round trip
-// (T12).
+// STILL NOT TESTED HERE, now that T10 has landed: the card's youtube.com link,
+// its new tab and the check on `video.url`'s scheme all live in
+// tests/ui.card-link.test.js — the seam this file's header draws, fields here
+// and the link there. The prediction above held and was measured: wrapping a
+// card's contents in an anchor reds not one assertion in this file, because
+// every card query below goes through a data-role. Also not here, so nothing
+// reds when they land: the credential scan of public/ (T11) and the end-to-end
+// round trip (T12).
 import { describe, it, expect } from 'vitest';
 import { createUi } from '../public/js/ui.js';
 import {

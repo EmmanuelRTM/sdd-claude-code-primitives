@@ -45,10 +45,13 @@
 //                          § Data model, in the order given, each showing
 //                          thumbnail, title, channel name, publish date and
 //                          view count (R2.3's label when the count is
-//                          unknown). An empty list renders an empty grid and
-//                          NO message: R3.2's copy needs the term, and
-//                          inventing it here would tell a visitor something
-//                          this function was never told.
+//                          unknown), the whole card wrapped in R2.2's link to
+//                          the video on youtube.com, opened in a new tab — but
+//                          only when the video's `url` passes watchHref, which
+//                          see. An empty list renders an empty grid and NO
+//                          message: R3.2's copy needs the term, and inventing
+//                          it here would tell a visitor something this
+//                          function was never told.
 //     showEmpty(term)      R3.2 — "No videos found for '<term>'", the term
 //                          inserted as TEXT and in full.
 //     showFailure()        R3.1 — the failure copy and a retry control. Takes
@@ -81,17 +84,23 @@
 // the visitor's and every card field is the provider's: both are inserted with
 // textContent into nodes built here, never by assigning innerHTML, so a term
 // or a title that looks like an HTML tag renders as those literal characters.
+// ONE PROVIDER FIELD IS NOT TEXT and textContent cannot defend it: the `url`
+// that becomes a card's href (R2.2), whose VALUE is executable on its own. It
+// is checked before it is assigned, and by nothing else here — see watchHref.
 //
 // NOT IMPLEMENTED HERE, deliberately: the form's submit handler, the
 // client-side length cap and request supersession (T9 — and requirements.md
-// R5/R6 are a PENDING, UNAPPROVED amendment); the card's youtube.com link and
-// its new tab (T10 — a card is queried by `data-role`, so its contents can be
-// wrapped in an anchor without disturbing anything here; note that T10 owns
-// checking `video.url`'s scheme before it becomes an href); and any styling —
-// this module ships structure, not CSS. R1.2's "Enter a search term" is here
-// as of T9, in the message slot the note above always reserved for it: WHEN it
-// is shown is the submit path's decision, but the WORDS are visitor-facing and
-// no visitor-facing word is defined outside this module.
+// R5/R6 are a PENDING, UNAPPROVED amendment); the retry control's behaviour, a
+// retry being simply another search (T9); and any styling — this module ships
+// structure, not CSS. The card's youtube.com link and its new tab, which this
+// block reserved for T10, ARE here as of T10: see watchHref and linkOf, and
+// tests/ui.card-link.test.js. A card is still queried by `data-role` and every
+// slot kept its own, so wrapping the five in an anchor disturbed nothing —
+// measured, not assumed: it reds none of the suites that came before.
+// R1.2's "Enter a search term" is likewise here as of T9, in the message slot
+// the note above always reserved for it: WHEN it is shown is the submit path's
+// decision, but the WORDS are visitor-facing and no visitor-facing word is
+// defined outside this module.
 
 /**
  * The shell's hooks (public/index.html). A `data-role` is the stable name; an
@@ -199,19 +208,122 @@ const thumbnailOf = (doc, video) => {
   return frame;
 };
 
-/** One card: R2.1's five fields, in one shape whatever the data model carries. */
+/**
+ * The hosts R2.2's "on youtube.com" names, matched EXACTLY and including any
+ * port, so `www.youtube.com.evil.test` and `www.youtube.com:8443` are both
+ * somebody else. An allowlist rather than a pattern: a suffix test written as
+ * `endsWith('youtube.com')` admits the first of those two.
+ */
+const WATCH_HOSTS = Object.freeze(['www.youtube.com', 'youtube.com', 'm.youtube.com']);
+
+/**
+ * R2.2's link target: the provider's `url` if it is one, otherwise null.
+ *
+ * THE ONE PLACE A PROVIDER STRING BECOMES AN href, and the reason this
+ * function exists rather than a bare setAttribute. `video.url` is
+ * provider-derived (design.md § Data model) and constitution P5 makes external
+ * content data, never instructions. Every other provider field on a card is
+ * already safe by construction — text goes in through textContent and the
+ * thumbnail through setAttribute, and a `javascript:` URL is INERT in an
+ * `img src`. An href is the exception: its VALUE is executable on its own, so
+ * `<a href="javascript:alert(1)">` runs the provider's script in the visitor's
+ * page on the first click, with no injected element and no event handler for
+ * anything else here to catch.
+ *
+ * THE POLICY. A URL is linkable only when ALL of these hold. It must parse as
+ * an ABSOLUTE URL — which rejects '' and rejects `/watch?v=x` and
+ * `//evil.test/x`, both of which an href would resolve against the page and
+ * send the visitor somewhere nobody wrote. Its scheme must be exactly
+ * `https:`, which is the only scheme on the list at all: `javascript:`,
+ * `data:` and `vbscript:` execute, and plain `http:` would carry the visitor
+ * off TLS. Its host must be one of WATCH_HOSTS, with no embedded credentials —
+ * `https://www.youtube.com@evil.test/` has host `evil.test` and reads like
+ * neither. Its path must be `/watch` with a non-empty `v`, because R2.2 opens
+ * THE VIDEO, not the site.
+ *
+ * The parser does the un-obfuscating: it strips leading whitespace and any
+ * embedded tab or newline and lowercases the scheme, so `  JaVaScRiPt:` and
+ * `java\tscript:` are both seen as `javascript:` here rather than sneaking
+ * past a hand-written string comparison.
+ *
+ * WHY SO STRICT, given the field is ours. T3's normalizer BUILDS this URL
+ * (server/services/youtube.js `watchUrl`), so a value that fails any clause
+ * above is already anomalous — there is no legitimate card it costs, and
+ * nothing safe to link an anomalous one to. Tradeoff, stated not hidden: if
+ * the watch URL's shape ever legitimately changes, this rejects it and the
+ * cards go link-less rather than wrong, which is the direction a security
+ * guard should fail in.
+ *
+ * @param {unknown} value the provider-derived `url` field of a video.
+ * @returns {string|null} the VALIDATED, parser-normalized URL to put in an
+ *          href — never the raw input, so the attribute a browser resolves is
+ *          byte-for-byte the value this function approved — or null when there
+ *          is nothing safe to link to.
+ */
+const watchHref = (value) => {
+  if (typeof value !== 'string') return null;
+  let parsed;
+  try {
+    parsed = new URL(value); // no base: a relative URL is not a video anywhere
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (!WATCH_HOSTS.includes(parsed.host)) return null;
+  if (parsed.username !== '' || parsed.password !== '') return null;
+  if (parsed.pathname !== '/watch') return null;
+  if ((parsed.searchParams.get('v') ?? '') === '') return null;
+  return parsed.href;
+};
+
+/**
+ * R2.2's anchor around a card's contents, or null when watchHref refused the
+ * URL. ALL FIVE SLOTS GO INSIDE IT, because the requirement is about the CARD
+ * being activated, not its title being clicked — and this is also what gives
+ * the link its accessible name and its place in the tab order for free: an
+ * `<a>` that HAS an href is keyboard-activatable, and its name is computed
+ * from the contents it wraps, R2.1's title among them. No ARIA is added,
+ * because none is needed and each attribute would be one more thing to keep
+ * true.
+ */
+const linkOf = (doc, video, contents) => {
+  const href = watchHref(video.url);
+  if (href === null) return null;
+  const link = element(doc, 'a', 'card-link');
+  link.setAttribute('href', href);
+  link.setAttribute('target', '_blank'); // R2.2: "in a new browser tab"
+  // rel is not decoration: a target="_blank" link WITHOUT it hands the opened
+  // page a live window.opener reference to this one, which lets it navigate
+  // the visitor's tab elsewhere while they watch; noreferrer also withholds
+  // the Referer header.
+  link.setAttribute('rel', 'noopener noreferrer');
+  link.append(...contents);
+  return link;
+};
+
+/**
+ * One card: R2.1's five fields, in one shape whatever the data model carries,
+ * wrapped in R2.2's link when — and only when — there is a safe URL to link
+ * to. A card whose URL was refused keeps all five fields and simply has
+ * nothing to click: a missing link costs the visitor one video, a wrong one
+ * costs them the page.
+ */
 const cardOf = (doc, video) => {
   const card = element(doc, 'li', 'video-card');
   const published = element(doc, 'time', 'published', publishedText(video.publishedAt));
   // The machine-readable value only when there is one to state.
   if (published.textContent !== '') published.setAttribute('datetime', stringOf(video.publishedAt));
-  card.append(
+  const contents = [
     thumbnailOf(doc, video),
     element(doc, 'h2', 'title', stringOf(video.title)),
     element(doc, 'p', 'channel', stringOf(video.channelTitle)),
     published,
     element(doc, 'p', 'views', viewsText(video.viewCount)),
-  );
+  ];
+  // The link takes the contents INTO itself, so the card holds either the one
+  // anchor or the five slots directly — never both, and never an empty anchor.
+  const link = linkOf(doc, video, contents);
+  card.append(...(link === null ? contents : [link]));
   return card;
 };
 
