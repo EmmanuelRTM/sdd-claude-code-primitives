@@ -67,10 +67,17 @@ const UNROUTED_PATH = '/t4-sentinel-probe';
 
 /**
  * A bare Express app: the router under test, then a catch-all sentinel standing
- * in for whatever handles a request the validator lets through — today nothing,
- * from T5 the search handler. `downstream` records every request that got past
- * the validator, so "never called" is the assertion that a rejected query never
- * reaches the code that would spend provider quota on it.
+ * in for whatever handles a request the router itself does not.
+ *
+ * `search` is the assertion that matters: "a rejected query never reaches the
+ * code that would spend provider quota on it" is a claim about the SEARCH, and
+ * from T5 that claim is only observable on the injected search spy. The
+ * `downstream` sentinel used to carry it, and stopped carrying it the moment T5
+ * appended a terminal handler to the chain: nothing falls out of the router on
+ * /api/videos any more, so `expect(downstream).not.toHaveBeenCalled()` became
+ * true for every implementation, correct or not. It is kept only for the one
+ * thing it still discriminates — that the router serves /api/videos and passes
+ * every other path on untouched (the sentinel-reachability case below).
  */
 const buildApp = () => {
   const downstream = vi.fn();
@@ -90,14 +97,14 @@ const buildApp = () => {
     downstream(req.originalUrl);
     res.status(204).end();
   });
-  return { app, downstream };
+  return { app, downstream, search };
 };
 
-/** GET `PATH + search`; `search` is appended verbatim so encoding stays explicit. */
-const requestWith = async (search) => {
-  const { app, downstream } = buildApp();
-  const response = await request(app).get(`${PATH}${search}`);
-  return { response, downstream };
+/** GET `PATH + query`; `query` is appended verbatim so encoding stays explicit. */
+const requestWith = async (query) => {
+  const { app, downstream, search } = buildApp();
+  const response = await request(app).get(`${PATH}${query}`);
+  return { response, downstream, search };
 };
 
 /** `?q=<term>`, percent-encoded as UTF-8 exactly as a browser would encode it. */
@@ -158,17 +165,28 @@ describe('T4 GET /api/videos rejects a query the contract does not allow (R1.2)'
     expect(downstream).toHaveBeenCalledTimes(1);
   });
 
-  it.each(REJECTED)('answers 400 and runs no search when %s', async (_label, search) => {
-    const { response, downstream } = await requestWith(search);
+  it('reaches the injected search for an accepted query, so "not called" below means something', async () => {
+    const { app, search } = buildApp();
+
+    await request(app).get(`${PATH}${withTerm('an accepted term')}`);
+
+    expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(REJECTED)('answers 400 and runs no search when %s', async (_label, query) => {
+    const { response, search } = await requestWith(query);
 
     expect(response.status).toBe(400);
     // A 400 that still reaches the search would spend provider quota (and, at
-    // T6a, a real key) on a query the contract already refused.
-    expect(downstream).not.toHaveBeenCalled();
+    // T6a, a real key) on a query the contract already refused. Asserted on the
+    // SEARCH, not on the sentinel: since T5 the router answers every request to
+    // this path itself, so a validator that replied 400 and then called next()
+    // would still leave the sentinel untouched while running the search.
+    expect(search).not.toHaveBeenCalled();
   });
 
-  it.each(REJECTED)('answers JSON of a fixed two-field shape when %s', async (_label, search) => {
-    const { response } = await requestWith(search);
+  it.each(REJECTED)('answers JSON of a fixed two-field shape when %s', async (_label, query) => {
+    const { response } = await requestWith(query);
 
     expect(response.headers['content-type']).toMatch(/^application\/json/);
     expect(Object.keys(response.body).sort()).toEqual(['error', 'message']);
@@ -179,7 +197,7 @@ describe('T4 GET /api/videos rejects a query the contract does not allow (R1.2)'
 
   it('answers every rejected query with one identical body, echoing no input', async () => {
     const bodies = [];
-    for (const [, search] of REJECTED) bodies.push((await requestWith(search)).response.body);
+    for (const [, query] of REJECTED) bodies.push((await requestWith(query)).response.body);
 
     // Guard against a vacuous pass: the loop must really have run more than one
     // distinct query before "all bodies agree" says anything.
@@ -188,8 +206,8 @@ describe('T4 GET /api/videos rejects a query the contract does not allow (R1.2)'
     for (const body of bodies) expect(body).toEqual(bodies[0]);
   });
 
-  it.each(REJECTED)('leaks no internals when %s', async (_label, search) => {
-    const { response } = await requestWith(search);
+  it.each(REJECTED)('leaks no internals when %s', async (_label, query) => {
+    const { response } = await requestWith(query);
     const raw = response.text ?? '';
 
     expect(raw).not.toMatch(/\bat\s+\S+[\s(]\S*:\d+:\d+/); // a stack frame
@@ -202,8 +220,8 @@ describe('T4 GET /api/videos rejects a query the contract does not allow (R1.2)'
     expect(raw).not.toContain('API_KEY');
   });
 
-  it.each(REJECTED)('emits no user-facing copy when %s', async (_label, search) => {
-    const { response } = await requestWith(search);
+  it.each(REJECTED)('emits no user-facing copy when %s', async (_label, query) => {
+    const { response } = await requestWith(query);
     const raw = response.text ?? '';
 
     // The judgement call, made testable: R1.2's "Enter a search term" and

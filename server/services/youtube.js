@@ -257,6 +257,13 @@ const withinDeadline = (work, signal) => Promise.race([work, rejectOnAbort(signa
  * call failed and how. Never the key (R4.1), never the request URL that
  * carries it, and never the response body — a provider body is external
  * content (constitution P5), so it may echo back anything sent to it.
+ *
+ * Nor the HTTP reason phrase, for that identical reason: a status TEXT is a
+ * provider-controlled, unbounded, unsanitized header field, so it is external
+ * content by the same argument that excludes the body, and no argument was
+ * available for treating it differently. The numeric status carries the
+ * diagnostic value ("403" tells an operator what "Forbidden" would) and, being
+ * a number, can echo nothing back at all — so the number is what is kept.
  */
 const upstreamFailure = (ctx, call, detail) => {
   ctx.logger?.error?.(`[youtube] ${call} failed: ${detail}`);
@@ -283,7 +290,10 @@ const getJson = async (ctx, call, endpoint, params) => {
   }
   const status = Number(response?.status);
   if (!(status >= 200 && status < 300)) {
-    throw upstreamFailure(ctx, call, `HTTP ${response?.status} ${response?.statusText ?? ''}`.trim());
+    // The parsed NUMBER, not response.status: the raw property is provider
+    // input too, and Number() has already reduced it to something that cannot
+    // carry a payload (NaN for anything unparseable). See upstreamFailure.
+    throw upstreamFailure(ctx, call, `HTTP ${status}`);
   }
   try {
     return await withinDeadline(response.json(), ctx.signal);

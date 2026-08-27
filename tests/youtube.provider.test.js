@@ -45,9 +45,11 @@ const TERM = 'spec-driven development';
 const FIXTURE_KEY = 'fixture-provider-key-not-a-real-credential';
 const ROTATED_KEY = 'fixture-provider-key-rotated-not-a-real-credential';
 
-// Provider detail that must never reach the thrown error. The status text is a
-// provider detail the server MAY log; the body is untrusted external content
-// (constitution P5) that may echo anything, so it must not be logged either.
+// Provider detail that must never reach the thrown error — nor, for either of
+// these two, the server log. Both are untrusted external content (constitution
+// P5): a response body may echo back anything sent to the provider, and so may
+// the HTTP reason phrase, which is an unbounded, unsanitized header field. Only
+// the NUMERIC status, which can echo nothing, is recorded.
 const BODY_MARKER = 'fx-provider-body-quotaExceeded-marker';
 const STATUS_MARKER = 'fx-provider-status-text-marker';
 
@@ -377,14 +379,17 @@ describe('T3a the key comes from loadConfig() and stays server-side (R4.1, P5)',
     expect(written).not.toContain(FIXTURE_KEY);
   });
 
-  it('logs the provider detail server-side, but never the untrusted body', async () => {
-    // design.md § Error handling: details are logged server-side only. The
-    // response body is external content (P5) that may echo anything back.
+  it('logs the numeric status server-side, but no body and no reason phrase', async () => {
+    // design.md § Error handling: details are logged server-side only — and the
+    // detail is narrow. The body and the reason phrase are BOTH external
+    // content (P5): unbounded, unsanitized, and free to echo back whatever was
+    // sent to the provider, a credential included. The status number carries
+    // the diagnostic value and can echo nothing, so it is what is kept.
     const logger = spyLogger();
     await caught(FAILURE_MODES['a non-2xx provider response'](), logger);
     const written = logged(logger);
     expect(written).toContain('403');
-    expect(written).toContain(STATUS_MARKER);
+    expect(written).not.toContain(STATUS_MARKER);
     expect(written).not.toContain(BODY_MARKER);
     expect(written).not.toContain(FIXTURE_KEY);
   });

@@ -1,10 +1,10 @@
 // server/routes/videos.js — TubeBoard's proxy endpoint (specs/001-youtube-dashboard).
 //
 // design.md § Module layout: "GET /api/videos: validate q, call service, map
-// errors (R1.1, R3.1)". This file holds the FIRST TWO of those three — query
-// validation (tasks.md T4, R1.2) and the search itself (T5, R1.1). The
-// service-failure → 502 mapping (T6) attaches to the same route chain, after
-// the search handler, and needs no change to what is here.
+// errors (R1.1, R3.1)". This file holds all three — query validation
+// (tasks.md T4, R1.2), the search itself (T5, R1.1), and the service-failure →
+// 502 mapping (T6, R3.1), which attaches to the same route chain as the error
+// handler that closes it.
 //
 // Single responsibility (constitution P6): decide what the HTTP layer accepts
 // and what it answers. It performs no provider call itself and knows nothing
@@ -22,10 +22,13 @@
 //     T4's validation suite builds it bare. The search service is therefore an
 //     OPTION WITH A DEFAULT, never a required parameter —
 //     `options.searchVideos` substitutes it (tests inject a stub; production
-//     gets server/services/youtube.js's searchVideos), the same
+//     gets server/services/youtube.js's searchVideos) and `options.logger` the
+//     server-side log sink (default: console) — the same
 //     options-with-defaults shape that searchVideos(term, options = {}) uses.
-//     The chain is validateSearchQuery, then the search handler below, in that
-//     order, so no query the contract refuses ever reaches the provider.
+//     The chain is validateSearchQuery, then the search handler below, then the
+//     upstream error handler, in that order, so no query the contract refuses
+//     ever reaches the provider and no failure of the provider ever reaches the
+//     browser as anything but the contract's 502.
 //
 //   GET /api/videos (the search handler, R1.1)
 //     Answers 200 with `{ videos }` — the envelope of the contract's "200" —
@@ -38,9 +41,16 @@
 //     "unknown" and only ui.js turns them into words (R2.3).
 //     Zero results is a 200 with an empty list, not an error: R3.2's "No
 //     videos found for '<term>'" is the browser's message about a SUCCESSFUL
-//     search. A search that REJECTS is not handled here — the handler is
-//     async, so Express forwards the rejection to the error chain, and turning
-//     it into the contract's fixed 502 body is tasks.md T6's.
+//     search. A search that REJECTS is not answered here — the handler is
+//     async, so Express forwards the rejection to the error handler below.
+//
+//   the upstream error handler (R3.1)
+//     The chain's last link and the only thing that answers a failed search:
+//     ONE 502 carrying UPSTREAM_ERROR_BODY, byte-identical for every cause. It
+//     asks the error no questions — not its type, not its status, not its
+//     message — because a body that varied with the failure could not be
+//     asserted to leak nothing, whereas a fixed one can (design.md ADR-10).
+//     The detail goes to the log instead (see UPSTREAM_LOG_PREFIX).
 //
 //   validateSearchQuery(req, res, next): void
 //     Express middleware enforcing the `q` parameter of
@@ -92,6 +102,41 @@ const INVALID_QUERY_BODY = Object.freeze({
   message: 'Query parameter "q" must be one term of 1 to 100 characters and not only whitespace.',
 });
 
+/**
+ * The whole 502 body (R3.1, contracts/backend-api.openapi.yaml "502"). Fixed
+ * for the same reasons INVALID_QUERY_BODY is fixed, and for one more: R3.1
+ * forbids exposing provider error details, and the only body that can be
+ * ASSERTED to expose none is one that is not built from the failure at all.
+ * So this is a constant, not a template — no status, no provider, no cause.
+ *
+ * It carries no digit anywhere, which is not an accident: an upstream status
+ * code is the detail most likely to be "helpfully" echoed, and a body with no
+ * number in it cannot report one. `message` is the developer-facing diagnostic
+ * of design.md ADR-10 — never R3.1's visitor-facing "Couldn't load videos —
+ * try again", which is ui.js's copy (T8), exactly as R1.2's wording is.
+ */
+const UPSTREAM_ERROR_BODY = Object.freeze({
+  error: 'upstream_error',
+  message: 'The upstream video request could not be completed.',
+});
+
+/**
+ * What the server log says before the error itself. design.md § Error handling:
+ * "provider details are logged server-side only" — this is that "only".
+ *
+ * The error is passed to the logger as a SEPARATE ARGUMENT, never interpolated
+ * into this string. The distinction is deliberate and is where this file
+ * differs from server/services/youtube.js: the service sits at the boundary
+ * where untrusted external content arrives, so it composes its log line field
+ * by field and keeps only what cannot echo (the numeric status, not the
+ * unbounded reason phrase, and never the body — constitution P5). The route
+ * receives an already-internal error object, produced by our own code, and the
+ * log is its sanctioned sink; handing it over whole is what makes an unexpected
+ * failure diagnosable at all, and it is the response — not the log — that R3.1
+ * constrains.
+ */
+const UPSTREAM_LOG_PREFIX = '[videos] GET /api/videos failed; answering 502:';
+
 /** Length in Unicode code points; see MAX_TERM_CHARACTERS. */
 const characterCount = (term) => [...term].length;
 
@@ -133,13 +178,37 @@ const createSearchHandler = (search) => async (req, res) => {
   res.json({ videos });
 };
 
+/**
+ * The chain's last link (R3.1). FOUR parameters, because that arity is how
+ * Express tells an error handler from ordinary middleware — `next` is unused
+ * and must stay declared.
+ *
+ * It runs for every way the search can fail: the service's own UpstreamError,
+ * an unexpected error from a bug above it, a synchronous throw, and a rejection
+ * that is not an Error at all (Express 5 substitutes an Error for a falsy
+ * rejection value, so even that arrives here). All four leave as one body.
+ *
+ * @see PUBLIC INTERFACE — the upstream error handler.
+ */
+const createUpstreamErrorHandler = (logger) => (error, req, res, _next) => {
+  logger?.error?.(UPSTREAM_LOG_PREFIX, error);
+  res.status(502).json(UPSTREAM_ERROR_BODY);
+};
+
 /** @see PUBLIC INTERFACE. */
 export function createVideosRouter(options = {}) {
-  // An OPTION with a default, not a parameter: see PUBLIC INTERFACE.
+  // OPTIONS with defaults, not parameters: see PUBLIC INTERFACE.
   const search = options.searchVideos ?? searchVideos;
+  const logger = options.logger ?? console;
   const router = express.Router();
   // Validate first, so no invalid query ever reaches the provider call and
   // spends quota (or a real key) on a request already refused.
   router.get(VIDEOS_PATH, validateSearchQuery, createSearchHandler(search));
+  // LAST, and on the router rather than on the app: Express only walks FORWARD
+  // to find an error handler, so this one is reached exactly by failures of the
+  // route above it — and never by a failure of some other middleware the
+  // bootstrap (T6a) may mount around this router, which is not this route's to
+  // answer with a 502 about videos.
+  router.use(createUpstreamErrorHandler(logger));
   return router;
 }

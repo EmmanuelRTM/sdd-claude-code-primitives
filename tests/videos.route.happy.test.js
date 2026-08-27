@@ -43,6 +43,13 @@ const PATH = '/api/videos';
 const MAX_RESPONSE_VIDEOS = 12;
 
 /**
+ * The contract's `maxLength: 100` on `q`, counted the way the contract counts
+ * it — in Unicode code points. Pinned from the contract for the same reason as
+ * above; tests/videos.route.test.js pins it identically.
+ */
+const MAX_TERM_CHARACTERS = 100;
+
+/**
  * design.md § Data model, and the seven properties the contract's item schema
  * declares. Sorted, because key ORDER is not part of the contract but the key
  * SET is: an eighth field would hand the browser something the provider sent
@@ -175,6 +182,26 @@ describe('T5 GET /api/videos answers a valid search with what it found (R1.1)', 
     // and T6 may well pass it a logger. What is pinned is the term — untrimmed,
     // uncollapsed, unlowercased, not truncated (requirements.md § Out of scope).
     expect(search.mock.calls[0][0]).toBe(PADDED_TERM);
+  });
+
+  it('hands a full-length astral term to the search whole, not halved by a code-unit cut', async () => {
+    // T4 accepts this term: it is MAX_TERM_CHARACTERS characters, the contract's
+    // maxLength exactly — but 2 * MAX_TERM_CHARACTERS UTF-16 code units, because
+    // each character is astral (requirements.md § Note (counting)). So a route
+    // that "defensively" capped the term with a String.length operation —
+    // `req.query.q.slice(0, 100)` is the natural way to write it — would search
+    // for HALF this term, and would do it silently: every other case in this
+    // suite uses an ASCII term, where code points and code units coincide.
+    const term = '\u{1F3B5}'.repeat(MAX_TERM_CHARACTERS);
+    const search = searchResolving([]);
+
+    await getTerm(search, term);
+
+    expect(search).toHaveBeenCalledTimes(1);
+    const searched = search.mock.calls[0][0];
+    expect(searched).toBe(term); // character for character, as submitted
+    expect([...searched]).toHaveLength(MAX_TERM_CHARACTERS);
+    expect(searched.length).toBe(MAX_TERM_CHARACTERS * 2); // the fixture really is astral
   });
 
   it('answers 200 and an empty list when the search found nothing', async () => {
