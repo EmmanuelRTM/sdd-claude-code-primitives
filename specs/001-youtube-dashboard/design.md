@@ -28,6 +28,8 @@ unknowns (R2.3's "stats unavailable") belongs to ui.js, not to the service.
 ## API contract
 See contracts/backend-api.openapi.yaml (source of truth for the proxy).
 Errors: 400 invalid query · 502 upstream failure (generic message only).
+Both carry the same fixed ErrorEnvelope body — `{ error, message }`, two
+strings, nothing else (ADR-10).
 
 ## Configuration & secrets
 YOUTUBE_API_KEY and PORT via environment variables (.env.example committed,
@@ -60,6 +62,9 @@ search (ADR-8) and a failing videos.list fails that search (ADR-9).
   service throws; AND timeout test on api.js
 - R4.1 → static scan test: no key substring in built public assets
 - R4.2 → unit: config.js throws on missing YOUTUBE_API_KEY
+- Contract-only rules (`maxLength: 100` and `type: string` on `q`) → tested in
+  T4, but their provenance chain starts at the contract, not at an EARS
+  requirement: see ADR-10's known traceability limitation (P7).
 Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
 
 ## ADRs
@@ -102,5 +107,33 @@ Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
   search whose titles were already in hand returns an error instead of partial
   cards; gain: the dashboard never renders twelve cards each claiming "stats
   unavailable" — something the provider never said.
-</content>
-</invoke>
+- ADR-10 ONE error envelope for every non-2xx response: `{ error, message }`,
+  both strings, both required, no other property
+  (contracts/backend-api.openapi.yaml → components/schemas/ErrorEnvelope).
+  `error` is a stable machine-readable code fixed per status — `invalid_query`
+  for 400 (as implemented in T4), `upstream_error` for 502 (T6) — and `message`
+  is a fixed developer-facing diagnostic, never the visitor-facing copy of R1.2
+  or R3.1, which stays in ui.js. Two rules make the envelope worth writing down:
+  the body is byte-identical for every rejection of the same class, and it
+  echoes no part of the request. Context: echoing input back is exactly how a
+  validation error becomes a reflection vector (P5 treats the query as
+  untrusted data), and a body that varies with the request cannot be asserted
+  to be free of leaks, whereas a fixed one can — T4's tests already pin that
+  all fourteen rejected queries receive one identical body with no stack, no
+  file path, no provider name and no key. One shape rather than two also means
+  T7–T9 branch on `error` alone, and gives T6's 502 its shape before it is
+  written. Tradeoff, stated not hidden: the client cannot learn from the
+  response which rule it broke (the code is per status, not per case) and a
+  502 says nothing about the upstream cause; both details live in the server
+  log only. Rejected: per-case codes or a field list (hands a prober the shape
+  of the validation), and prose-only bodies (nothing stable to branch on).
+  Known traceability limitation (P7): the contract's three rules on `q` do not
+  all trace back to an EARS requirement. Empty and whitespace-only rejection is
+  R1.2; the `maxLength: 100` rejection and the non-string (repeated `?q=`)
+  rejection trace to the contract alone — requirements.md has no approved
+  requirement for either (R5 is pending Amendment A1 and, being about the
+  browser truncating before it sends, would not cover the server's refusal
+  anyway). Both rules are implemented and tested in T4, so the chain is
+  contract → test → code rather than requirement → test → code. Recorded here
+  rather than fixed: requirements.md carries a pending amendment and is the
+  spec-writer's artifact, not the architect's, to change.

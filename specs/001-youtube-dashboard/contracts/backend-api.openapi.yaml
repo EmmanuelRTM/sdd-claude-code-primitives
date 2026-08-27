@@ -59,5 +59,48 @@ paths:
                             unavailable"). null is never replaced by 0
                             (design.md ADR-7).
                         url: { type: string, format: uri }
-        "400": { description: "Invalid query (R1.2)" }
-        "502": { description: "Upstream failure, generic body only (R3.1)" }
+        "400":
+          description: >-
+            Invalid query: `q` absent, empty or whitespace-only (R1.2), longer
+            than maxLength, or repeated (not the single string declared above).
+            One fixed body for every rejected query — it echoes no part of the
+            request and names no rule that was broken (design.md ADR-10).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+                  - properties: { error: { enum: [invalid_query] } }
+        "502":
+          description: >-
+            Upstream failure, generic body only (R3.1) — the provider errored or
+            the 5 s budget expired. The body is FIXED: byte-identical for every
+            upstream failure and carrying no provider name, status, response
+            body, key or stack. Those are logged server-side only (design.md
+            § Error handling, ADR-8, ADR-10).
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+                  - properties: { error: { enum: [upstream_error] } }
+components:
+  schemas:
+    ErrorEnvelope:
+      description: >-
+        The one body shape of every non-2xx response (design.md ADR-10). Fixed
+        per class of failure, so a response can be asserted to leak nothing.
+      type: object
+      required: [error, message]
+      additionalProperties: false
+      properties:
+        error:
+          type: string
+          description: >-
+            Stable machine-readable code, the field a client branches on. Fixed
+            per status by this contract; never derived from the request.
+        message:
+          type: string
+          description: >-
+            Developer-facing diagnostic, fixed per status. Never the
+            visitor-facing wording of R1.2 or R3.1 — that copy is ui.js's.
