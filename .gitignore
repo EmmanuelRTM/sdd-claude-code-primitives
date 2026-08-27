@@ -1,0 +1,13 @@
+# Dependencies (never committed)
+node_modules/
+
+# Local secrets — constitution P5. Note: .env.example IS committed.
+.env
+.env.local
+
+# Test & build artifacts
+coverage/
+dist/
+
+# OS / editor noise
+.DS_Store

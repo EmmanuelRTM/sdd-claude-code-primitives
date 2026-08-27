@@ -19,13 +19,58 @@ evaluates, gates decide advancement, humans decide material impact.
 
 ## Try it
 1. Copy this folder into a new repo and open it with Claude Code.
-2. Run `/implement` to build TubeBoard from the approved example spec, or
-   `/specify <your feature idea>` to start your own.
+2. Run `/implement` to continue TubeBoard from the first unchecked task in
+   `specs/001-youtube-dashboard/tasks.md` — the worked example ships mostly
+   built, so you join it in progress — or `/specify <your feature idea>` to
+   start your own from an empty spec.
 3. Watch the gates: the hook blocks feature code without specs; the
    qa-reviewer must return COMPLIANT before a task is checked off.
 
-Requires: Node 18+ for the example stack; `YOUTUBE_API_KEY` in `.env`
-(never committed — see design.md R4).
+Requires: Node `^22.22.2 || ^24.15.0 || >=26.0.0` for the example stack (ESM;
+`package.json` pins the range the installed dev stack actually supports —
+jsdom 30 rejects Node 22.0.0–22.22.1 and all of 25). Running the example app
+also needs a `YOUTUBE_API_KEY` — see below.
+
+## Run the worked example (TubeBoard)
+`specs/001-youtube-dashboard/` is a working app, not a mock-up: an Express
+proxy that keeps the YouTube Data API key server-side, plus a dependency-free
+browser dashboard in `public/`.
+
+```bash
+npm install
+cp .env.example .env      # .env is git-ignored; never commit a filled-in copy
+$EDITOR .env              # set YOUTUBE_API_KEY=<your YouTube Data API v3 key>
+npm start                 # → http://localhost:3000
+npm test                  # full suite; needs no key and never calls the real API
+```
+
+A key comes from the Google Cloud console: create a project, enable *YouTube
+Data API v3*, create an API key. `PORT` is optional and defaults to 3000.
+
+**How `.env` is read, exactly.** `npm start` runs
+`node --env-file-if-exists=.env server/index.js`, so the file is loaded by
+**Node itself** — this project has no dotenv dependency. Two consequences worth
+knowing before you debug a phantom: plain `node server/index.js` does **not**
+read `.env` (export the variable instead:
+`YOUTUBE_API_KEY=… node server/index.js`), and a variable already set in your
+shell wins over the same variable in `.env`. With no `.env` present, Node
+prints `.env not found. Continuing without it.` and starts anyway — that line
+is Node's, not the app's.
+
+**With no key configured the server refuses to start** (requirements R4.2). It
+prints one line to stderr — `YOUTUBE_API_KEY is not configured. Set it in the
+environment before starting the server (see .env.example).` — and exits
+non-zero, rather than serving a dashboard that cannot search. The key stays
+server-side (R4.1): only `server/` ever reads it, and nothing under `public/`
+— which is served to the browser as-is — is generated from it.
+
+`npm test` **executes** `specs/001-youtube-dashboard/tests/dashboard.feature`:
+`tests/dashboard.feature.test.js` parses that file and drives every scenario in
+it through the assembled app — the shipped shell and browser modules, a real
+HTTP request, the real route and the real search service. Only two things are
+not real: the video provider's `fetch`, answered from recorded fixtures, and
+the page origin that jsdom does not supply. The Gherkin in `specs/` is
+therefore checked prose, not decoration.
 
 ## Design lineage & evidence
 Workflow: GitHub Spec Kit (github.com/github/spec-kit) and AWS Kiro three-

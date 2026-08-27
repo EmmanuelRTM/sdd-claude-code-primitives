@@ -1,0 +1,415 @@
+{
+  "kind": "youtube#searchListResponse",
+  "etag": "fx-etag-search-list-response",
+  "nextPageToken": "fx-next-page-token",
+  "regionCode": "US",
+  "pageInfo": {
+    "totalResults": 118342,
+    "resultsPerPage": 12
+  },
+  "items": [
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-01",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-01"
+      },
+      "snippet": {
+        "publishedAt": "2024-01-15T09:12:00Z",
+        "channelId": "UCfx0000000000000000001",
+        "title": "Spec-driven development in 10 minutes",
+        "description": "Synthetic fixture description for fx-video-01. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-01/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-01/medium.jpg",
+            "width": 320,
+            "height": 180
+          },
+          "high": {
+            "url": "https://i.ytimg.com/vi/fx-video-01/high.jpg",
+            "width": 480,
+            "height": 360
+          }
+        },
+        "channelTitle": "Fixture Channel One",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-01-15T09:12:00Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-02",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-02"
+      },
+      "snippet": {
+        "publishedAt": "2024-02-03T17:45:31Z",
+        "channelId": "UCfx0000000000000000002",
+        "title": "EARS requirements &amp; why they matter",
+        "description": "Synthetic fixture description for fx-video-02. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-02/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-02/medium.jpg",
+            "width": 320,
+            "height": 180
+          },
+          "high": {
+            "url": "https://i.ytimg.com/vi/fx-video-02/high.jpg",
+            "width": 480,
+            "height": 360
+          },
+          "standard": {
+            "url": "https://i.ytimg.com/vi/fx-video-02/standard.jpg",
+            "width": 640,
+            "height": 480
+          },
+          "maxres": {
+            "url": "https://i.ytimg.com/vi/fx-video-02/maxres.jpg",
+            "width": 1280,
+            "height": 720
+          }
+        },
+        "channelTitle": "Fixture Channel One",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-02-03T17:45:31Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-03",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-03"
+      },
+      "snippet": {
+        "publishedAt": "2024-02-19T06:00:09Z",
+        "channelId": "UCfx0000000000000000003",
+        "title": "スペック駆動開発 入門",
+        "description": "Synthetic fixture description for fx-video-03. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-03/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-03/medium.jpg",
+            "width": 320,
+            "height": 180
+          }
+        },
+        "channelTitle": "フィクスチャ チャンネル",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-02-19T06:00:09Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-04",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-04"
+      },
+      "snippet": {
+        "publishedAt": "2024-03-01T12:30:00Z",
+        "channelId": "UCfx0000000000000000004",
+        "title": "Test-first, not test-after",
+        "description": "Synthetic fixture description for fx-video-04. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-04/default.jpg",
+            "width": 120,
+            "height": 90
+          }
+        },
+        "channelTitle": "Fixture Channel Two",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-03-01T12:30:00Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-05",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-05"
+      },
+      "snippet": {
+        "publishedAt": "2024-03-22T20:05:44Z",
+        "channelId": "UCfx0000000000000000005",
+        "title": "Live coding: a proxy that hides your API key",
+        "description": "Synthetic fixture description for fx-video-05. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-05/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-05/medium.jpg",
+            "width": 320,
+            "height": 180
+          },
+          "high": {
+            "url": "https://i.ytimg.com/vi/fx-video-05/high.jpg",
+            "width": 480,
+            "height": 360
+          }
+        },
+        "channelTitle": "Fixture Channel Two",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-03-22T20:05:44Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-06",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-06"
+      },
+      "snippet": {
+        "publishedAt": "2024-04-11T08:15:02Z",
+        "channelId": "UCfx0000000000000000006",
+        "title": "Why your design doc keeps drifting",
+        "description": "Synthetic fixture description for fx-video-06. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-06/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-06/medium.jpg",
+            "width": 320,
+            "height": 180
+          },
+          "high": {
+            "url": "https://i.ytimg.com/vi/fx-video-06/high.jpg",
+            "width": 480,
+            "height": 360
+          },
+          "standard": {
+            "url": "https://i.ytimg.com/vi/fx-video-06/standard.jpg",
+            "width": 640,
+            "height": 480
+          }
+        },
+        "channelTitle": "Fixture Channel Three",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-04-11T08:15:02Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-07",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-07"
+      },
+      "snippet": {
+        "publishedAt": "2024-05-02T14:59:59Z",
+        "channelId": "UCfx0000000000000000007",
+        "title": "Refactoring under a green suite",
+        "description": "Synthetic fixture description for fx-video-07. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-07/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-07/medium.jpg",
+            "width": 320,
+            "height": 180
+          },
+          "high": {
+            "url": "https://i.ytimg.com/vi/fx-video-07/high.jpg",
+            "width": 480,
+            "height": 360
+          }
+        },
+        "channelTitle": "Fixture Channel Three",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-05-02T14:59:59Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-08",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-08"
+      },
+      "snippet": {
+        "publishedAt": "2024-06-18T03:20:11Z",
+        "channelId": "UCfx0000000000000000008",
+        "title": "Mutation testing explained",
+        "description": "Synthetic fixture description for fx-video-08. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-08/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-08/medium.jpg",
+            "width": 320,
+            "height": 180
+          },
+          "high": {
+            "url": "https://i.ytimg.com/vi/fx-video-08/high.jpg",
+            "width": 480,
+            "height": 360
+          },
+          "standard": {
+            "url": "https://i.ytimg.com/vi/fx-video-08/standard.jpg",
+            "width": 640,
+            "height": 480
+          },
+          "maxres": {
+            "url": "https://i.ytimg.com/vi/fx-video-08/maxres.jpg",
+            "width": 1280,
+            "height": 720
+          }
+        },
+        "channelTitle": "Fixture Channel Four",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-06-18T03:20:11Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-09",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-09"
+      },
+      "snippet": {
+        "publishedAt": "2024-07-07T19:40:27Z",
+        "channelId": "UCfx0000000000000000009",
+        "title": "A short clip with statistics hidden",
+        "description": "Synthetic fixture description for fx-video-09. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-09/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-09/medium.jpg",
+            "width": 320,
+            "height": 180
+          }
+        },
+        "channelTitle": "Fixture Channel Four",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-07-07T19:40:27Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-10",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-10"
+      },
+      "snippet": {
+        "publishedAt": "2024-08-29T11:11:11Z",
+        "channelId": "UCfx0000000000000000010",
+        "title": "Traceability: requirement to commit",
+        "description": "Synthetic fixture description for fx-video-10. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-10/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-10/medium.jpg",
+            "width": 320,
+            "height": 180
+          },
+          "high": {
+            "url": "https://i.ytimg.com/vi/fx-video-10/high.jpg",
+            "width": 480,
+            "height": 360
+          }
+        },
+        "channelTitle": "Fixture Channel Five",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-08-29T11:11:11Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-11",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-11"
+      },
+      "snippet": {
+        "publishedAt": "2024-09-30T22:02:00Z",
+        "channelId": "UCfx0000000000000000011",
+        "title": "The video the statistics call forgot",
+        "description": "Synthetic fixture description for fx-video-11. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-11/default.jpg",
+            "width": 120,
+            "height": 90
+          },
+          "medium": {
+            "url": "https://i.ytimg.com/vi/fx-video-11/medium.jpg",
+            "width": 320,
+            "height": 180
+          },
+          "high": {
+            "url": "https://i.ytimg.com/vi/fx-video-11/high.jpg",
+            "width": 480,
+            "height": 360
+          }
+        },
+        "channelTitle": "Fixture Channel Five",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-09-30T22:02:00Z"
+      }
+    },
+    {
+      "kind": "youtube#searchResult",
+      "etag": "fx-etag-search-fx-video-12",
+      "id": {
+        "kind": "youtube#video",
+        "videoId": "fx-video-12"
+      },
+      "snippet": {
+        "publishedAt": "2024-10-05T05:05:05Z",
+        "channelId": "UCfx0000000000000000012",
+        "title": "Twelve results is the cap",
+        "description": "Synthetic fixture description for fx-video-12. Not a recording of any real video.",
+        "thumbnails": {
+          "default": {
+            "url": "https://i.ytimg.com/vi/fx-video-12/default.jpg",
+            "width": 120,
+            "height": 90
+          }
+        },
+        "channelTitle": "Fixture Channel Six",
+        "liveBroadcastContent": "none",
+        "publishTime": "2024-10-05T05:05:05Z"
+      }
+    }
+  ]
+}

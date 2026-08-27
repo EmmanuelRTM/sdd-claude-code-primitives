@@ -21,3 +21,10 @@ Feature: TubeBoard search (executable spec for R1 and R3)
     Given the proxy returns 0 videos for "zzzzqqqq"
     When the visitor searches for "zzzzqqqq"
     Then the message "No videos found for 'zzzzqqqq'" is shown
+
+  Scenario: a non-Latin search term survives the round trip  # R1.1, R3.2 — edge case "non-Latin scripts"
+    Given the proxy returns 0 videos for "日本語 音楽 ライブ 演奏 高音質 作業用 深夜 勉強 集中 リラックス 二千二十六年 夏 最新 まとめ"
+    When the visitor searches for "日本語 音楽 ライブ 演奏 高音質 作業用 深夜 勉強 集中 リラックス 二千二十六年 夏 最新 まとめ"
+    Then the proxy and the provider both received "日本語 音楽 ライブ 演奏 高音質 作業用 深夜 勉強 集中 リラックス 二千二十六年 夏 最新 まとめ" unchanged
+    And "日本語 音楽 ライブ 演奏 高音質 作業用 深夜 勉強 集中 リラックス 二千二十六年 夏 最新 まとめ" was accepted, never rejected for the length of its encoding
+    And the message "No videos found for '日本語 音楽 ライブ 演奏 高音質 作業用 深夜 勉強 集中 リラックス 二千二十六年 夏 最新 まとめ'" is shown

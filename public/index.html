@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TubeBoard</title>
+  </head>
+  <!--
+    public/index.html — the layout shell (design.md § Module layout), T8.
+
+    THE SHELL IS A CONTRACT, not decoration. public/js/ui.js finds the three
+    hooks it renders through by `data-role`, so a role is the stable name and
+    the id is only a styling and label handle:
+
+      data-role="search-form"    the form T9 listens to (R1.1)
+      data-role="search-input"   where the visitor types the term
+      data-role="search-submit"  disabled WHILE a search is in flight (R1.3)
+      data-role="status"         the loading indicator (R1.3) and the one
+                                 message slot: R3.2's zero-results sentence,
+                                 and R3.1's failure copy with its retry control
+                                 — the words themselves live only in ui.js
+      data-role="results"        one <li> card per video (R1.1, R2.1)
+
+    NO INLINE SCRIPT, EVER. Every script here is a module loaded by src, so a
+    key, a token or a copied-out string has nowhere to hide in this file:
+    R4.1 forbids a credential in browser-delivered assets and T11 scans this
+    directory for one. The regions ship EMPTY — every card, message and
+    indicator a visitor ever sees is rendered by ui.js, so there is one place
+    the wording lives.
+
+    THIS FILE WIRES NOTHING. The submit handler, the length cap and the retry
+    control's behaviour are T9's and T10's; the shell only guarantees the
+    elements exist for them to find.
+  -->
+  <body>
+    <header>
+      <h1>TubeBoard</h1>
+    </header>
+
+    <main>
+      <form id="search-form" data-role="search-form" role="search" autocomplete="off">
+        <label for="search-term">Search public videos</label>
+        <input id="search-term" data-role="search-input" name="q" type="search" />
+        <button id="search-submit" data-role="search-submit" type="submit">Search</button>
+      </form>
+
+      <!-- Announced politely: a visitor who cannot see the region is still
+           told that a search is running, found nothing, or failed. -->
+      <div id="status" data-role="status" role="status" aria-live="polite"></div>
+
+      <ul id="results" data-role="results"></ul>
+    </main>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>

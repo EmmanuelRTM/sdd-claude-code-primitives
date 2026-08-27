@@ -1,0 +1,24 @@
+{
+  "name": "tubeboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TubeBoard - public YouTube videos dashboard (specs/001-youtube-dashboard)",
+  "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "test": "vitest run"
+  },
+  "keywords": [],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "jsdom": "^30.0.1",
+    "supertest": "^7.2.2",
+    "vitest": "^4.1.11"
+  }
+}
