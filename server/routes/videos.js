@@ -1,22 +1,46 @@
 // server/routes/videos.js — TubeBoard's proxy endpoint (specs/001-youtube-dashboard).
 //
 // design.md § Module layout: "GET /api/videos: validate q, call service, map
-// errors (R1.1, R3.1)". This file currently holds the FIRST of those three —
-// query validation (tasks.md T4, R1.2). The search handler (T5) and the
-// service-failure → 502 mapping (T6) attach to the same route chain, after the
-// validator, and need no change here.
+// errors (R1.1, R3.1)". This file holds the FIRST TWO of those three — query
+// validation (tasks.md T4, R1.2) and the search itself (T5, R1.1). The
+// service-failure → 502 mapping (T6) attaches to the same route chain, after
+// the search handler, and needs no change to what is here.
 //
 // Single responsibility (constitution P6): decide what the HTTP layer accepts
 // and what it answers. It performs no provider call itself and knows nothing
 // about the provider or the API key — server/services/youtube.js owns that.
+// It is also not a second normalizer: the shape of a video and the twelve-item
+// ceiling are the service's (T3/T3a), and re-applying either here would paper
+// over a bug there instead of letting it fail.
 //
 // PUBLIC INTERFACE
-//   createVideosRouter(): express.Router
+//   createVideosRouter(options?): express.Router
 //     A router that serves GET /api/videos at that exact path, so a caller
 //     mounts it with `app.use(createVideosRouter())` and no path of its own
-//     (tasks.md T6a's bootstrap). Constructible with no arguments — a later
-//     task that needs to inject the search service must keep it so, since a
-//     router that cannot be built bare cannot be tested bare.
+//     (tasks.md T6a's bootstrap). Constructible with NO arguments, and it must
+//     stay so: a router that cannot be built bare cannot be tested bare, and
+//     T4's validation suite builds it bare. The search service is therefore an
+//     OPTION WITH A DEFAULT, never a required parameter —
+//     `options.searchVideos` substitutes it (tests inject a stub; production
+//     gets server/services/youtube.js's searchVideos), the same
+//     options-with-defaults shape that searchVideos(term, options = {}) uses.
+//     The chain is validateSearchQuery, then the search handler below, in that
+//     order, so no query the contract refuses ever reaches the provider.
+//
+//   GET /api/videos (the search handler, R1.1)
+//     Answers 200 with `{ videos }` — the envelope of the contract's "200" —
+//     holding exactly what the search service resolved, in the order it
+//     resolved it: at most twelve normalized videos (`maxItems: 12`), each
+//     with the seven fields of design.md § Data model. The route re-shapes,
+//     re-orders, re-counts and re-labels nothing; in particular a null
+//     viewCount stays null (ADR-7) and an empty publishedAt or thumbnailUrl
+//     stays '' (ADR-5), because those are the data model's way of saying
+//     "unknown" and only ui.js turns them into words (R2.3).
+//     Zero results is a 200 with an empty list, not an error: R3.2's "No
+//     videos found for '<term>'" is the browser's message about a SUCCESSFUL
+//     search. A search that REJECTS is not handled here — the handler is
+//     async, so Express forwards the rejection to the error chain, and turning
+//     it into the contract's fixed 502 body is tasks.md T6's.
 //
 //   validateSearchQuery(req, res, next): void
 //     Express middleware enforcing the `q` parameter of
@@ -42,6 +66,7 @@
 // amendment. Server-side, over-length is simply a 400.
 
 import express from 'express';
+import { searchVideos } from '../services/youtube.js';
 
 /** The one path this router serves (contracts/backend-api.openapi.yaml). */
 const VIDEOS_PATH = '/api/videos';
@@ -96,11 +121,25 @@ export function validateSearchQuery(req, res, next) {
   next();
 }
 
+/**
+ * The chain's second half (R1.1). `search` is resolved once, at construction.
+ * @see PUBLIC INTERFACE — GET /api/videos.
+ */
+const createSearchHandler = (search) => async (req, res) => {
+  // req.query.q is what validateSearchQuery let through: one string of 1 to 100
+  // characters, unmodified. Handing it on untouched is the whole point of this
+  // line — requirements.md § Out of scope, "the term is searched as submitted".
+  const videos = await search(req.query.q);
+  res.json({ videos });
+};
+
 /** @see PUBLIC INTERFACE. */
-export function createVideosRouter() {
+export function createVideosRouter(options = {}) {
+  // An OPTION with a default, not a parameter: see PUBLIC INTERFACE.
+  const search = options.searchVideos ?? searchVideos;
   const router = express.Router();
-  // The chain T5 extends: validate first, so no invalid query ever reaches the
-  // provider call and spends quota (or a real key) on a request already refused.
-  router.get(VIDEOS_PATH, validateSearchQuery);
+  // Validate first, so no invalid query ever reaches the provider call and
+  // spends quota (or a real key) on a request already refused.
+  router.get(VIDEOS_PATH, validateSearchQuery, createSearchHandler(search));
   return router;
 }

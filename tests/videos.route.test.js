@@ -34,12 +34,21 @@
 //     (200 code units) must NOT be a 400. requirements.md § Note (counting)
 //     documents the divergence; the accepted table below tests it.
 //
-// DELIBERATELY NOT TESTED HERE, so that no assertion reds when T5-T12 land:
-// the happy path and its 12 videos (T5), the service-failure → 502 mapping
-// (T6), the bootstrap (T6a), the browser's client-side 100-character cap
-// (T9 / R5.1, an UNAPPROVED Amendment A1 requirement — not implemented), and
-// the non-Latin end-to-end round trip (T12, the single owner of that edge
-// case). Nothing below asserts the route's total behaviour or its export list.
+// DELIBERATELY NOT TESTED HERE, so that no assertion reds when T6-T12 land:
+// the service-failure → 502 mapping (T6), the bootstrap (T6a), the browser's
+// client-side 100-character cap (T9 / R5.1, an UNAPPROVED Amendment A1
+// requirement — not implemented), and the non-Latin end-to-end round trip
+// (T12, the single owner of that edge case). Nothing below asserts the route's
+// total behaviour or its export list.
+//
+// WHAT T5 ADDED, AND WHERE. This file is now "what GET /api/videos REFUSES":
+// T4's 67 cases plus, at the foot, the one validation case T4 left open — a
+// whitespace-padded over-length term. T5's other half, "what the route ANSWERS
+// on success" (R1.1, twelve videos), is in tests/videos.route.happy.test.js.
+// The split is by responsibility and was forced by arithmetic: both suites in
+// one file came to 502 lines, and constitution P6 caps a file at 500. Keeping
+// the refusals together also leaves T6's 502 mapping a file of its own to land
+// in, rather than pushing this one over the ceiling again.
 import { describe, it, expect, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
@@ -65,8 +74,18 @@ const UNROUTED_PATH = '/t4-sentinel-probe';
  */
 const buildApp = () => {
   const downstream = vi.fn();
+  // The search service is injected (and resolves an empty page) purely so that
+  // these validation tests stay offline. T5 appended the search handler to the
+  // same chain, so from T5 an ACCEPTED query really does run a search; a router
+  // built bare here would run the REAL provider client, and this suite would
+  // issue live HTTP requests on any machine that happens to export a
+  // YOUTUBE_API_KEY. Nothing about T4's assertions changes: the stub answers a
+  // valid 200, which is still "not a 400". That the factory remains
+  // constructible with NO arguments, and that its default really is the
+  // provider client, are asserted explicitly in T5's suite below.
+  const search = vi.fn().mockResolvedValue([]);
   const app = express();
-  app.use(createVideosRouter());
+  app.use(createVideosRouter({ searchVideos: search }));
   app.use((req, res) => {
     downstream(req.originalUrl);
     res.status(204).end();
@@ -228,5 +247,82 @@ describe('T4 the validator hands the term on exactly as submitted', () => {
     // (requirements.md § Out of scope: the term is searched as submitted).
     expect(seen).toHaveBeenCalledTimes(1);
     expect(seen).toHaveBeenCalledWith(term);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Task T5 (specs/001-youtube-dashboard/tasks.md), first half — the one
+// validation case T4 left open. T5's other half, the happy path R1.1, is in
+// tests/videos.route.happy.test.js (see this file's header for why they split).
+//
+// R1.2 again, and the contract's `maxLength: 100`: the limit is counted on the
+// term AS SUBMITTED, before any trimming. Every one of T4's 67 cases survives
+// an implementation that measures the TRIMMED value instead
+// (characterCount(q.trim()) in place of characterCount(q)); the case below is
+// the one that does not, so it is what pins the rule.
+
+/** Length in Unicode code points — the unit the contract's maxLength counts. */
+const characters = (value) => [...value].length;
+
+/** A stubbed T3a searchVideos: records its calls, resolves `videos`. */
+const searchResolving = (videos) => vi.fn().mockResolvedValue(videos);
+
+/** The router with `search` injected — no sentinel: from T5 the search handler
+ *  answers everything the validator lets through. */
+const buildSearchApp = (search) => {
+  const app = express();
+  app.use(createVideosRouter({ searchVideos: search }));
+  return app;
+};
+
+describe('T5 GET /api/videos counts maxLength on the term AS SUBMITTED (R1.2)', () => {
+  // One leading space and MAX_TERM_CHARACTERS characters: 101 code points as
+  // submitted, 100 after trimming.
+  const PADDED_OVER_LENGTH = ` ${'a'.repeat(MAX_TERM_CHARACTERS)}`;
+
+  const get = (search, term) => request(buildSearchApp(search)).get(`${PATH}${withTerm(term)}`);
+
+  it('is a fixture that really straddles the limit: 101 submitted, 100 trimmed', () => {
+    expect(characters(PADDED_OVER_LENGTH)).toBe(MAX_TERM_CHARACTERS + 1);
+    expect(characters(PADDED_OVER_LENGTH.trim())).toBe(MAX_TERM_CHARACTERS);
+  });
+
+  it('answers 400 and never runs the search', async () => {
+    const search = searchResolving([]);
+
+    const response = await get(search, PADDED_OVER_LENGTH);
+
+    expect(response.status).toBe(400);
+    // The contract makes an over-length `q` a REJECTED query, not a trimmed
+    // one; shortening a term is the browser's job before the request is issued
+    // (requirements.md R5.1 — pending Amendment A1 — and tasks.md T9).
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it("answers T4's fixed invalid_query body, byte for byte", async () => {
+    const padded = await get(searchResolving([]), PADDED_OVER_LENGTH);
+    const empty = await request(buildSearchApp(searchResolving([]))).get(`${PATH}?q=`);
+
+    // Guard: the comparison means nothing unless the control really is a 400.
+    expect(empty.status).toBe(400);
+    expect(padded.body.error).toBe('invalid_query');
+    // ADR-10: ONE body per class of failure, echoing no part of the request —
+    // so an over-length term cannot be told apart from an empty one, and no
+    // rejection can be made to describe the query that provoked it.
+    expect(padded.text).toBe(empty.text);
+  });
+
+  it('accepts those same 100 characters when they are submitted unpadded', async () => {
+    const term = PADDED_OVER_LENGTH.trim();
+    const search = searchResolving([]);
+
+    const response = await get(search, term);
+
+    // Without this, "reject the padded term" would also be satisfied by a route
+    // that refused every term near the limit. What the case above rejects is
+    // the 101st code point, and nothing else.
+    expect(response.status).toBe(200);
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search.mock.calls[0][0]).toBe(term);
   });
 });
