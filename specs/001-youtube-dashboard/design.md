@@ -59,6 +59,25 @@ Without that handler such a failure reached Express's default handler, which
 answers HTML carrying the error message, its stack and absolute repository
 paths.
 
+### Client-side failure contract (public/js/api.js, T7 — what T8 builds on)
+`fetchVideos(term)` has exactly two outcomes: it RESOLVES the proxy's videos
+array (empty is a resolution — R3.2 is a successful search that matched
+nothing, not a failure), or it REJECTS with a SearchError and nothing else.
+That error carries three things and no fourth: `name` 'SearchError'; ONE fixed
+`message` that varies with nothing and contains no digit; and `code` from a
+frozen vocabulary of `timeout` | `network` | `response`. No cause, no status,
+no wrapped original error, no fragment of any response — a non-2xx is refused
+on the status alone and its body is never read (ADR-11).
+Two consequences T8 must respect:
+- `code` is a DIAGNOSTIC for a developer at a console, never a switch for
+  visitor-facing copy. All three codes render R3.1's single message and its
+  retry control; branching the copy on `code` would tell a visitor which
+  failure occurred, which is the detail the fixed envelope and the fixed
+  message both exist to withhold.
+- `error.stack` exists (SearchError extends Error) and carries absolute
+  repository paths and line numbers. It is never rendered and never inserted
+  into the DOM, for the same reason T6a keeps a stack out of the 500 body.
+
 ## Test strategy (requirement → test)
 - R1.1, R1.2 → unit: query validation; e2e: tests/dashboard.feature
 - R1.3, R3.2 → DOM tests on ui.js states
@@ -77,7 +96,10 @@ paths.
   with an UpstreamError whose message is identical and detail-free, and the
   5 s is one budget spent across both provider calls rather than one timer per
   call (ADR-8); AND supertest: route returns 502 + generic body when the
-  service throws; AND timeout test on api.js
+  service throws; AND unit tests on api.js (T7): the 5 s ceiling, and a
+  non-2xx refused on its status alone across the range — with a recording
+  Proxy over the Response asserting that no body accessor is ever touched,
+  even when the rejected body carries a valid envelope (ADR-11)
 - R4.1 → static scan test: no key substring in built public assets
 - R4.2 → unit: config.js throws on missing YOUTUBE_API_KEY
 - Contract-only rules (`maxLength: 100` and `type: string` on `q`) → tested in
@@ -149,9 +171,12 @@ Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
   whereas a fixed one can — T4's tests already pin that all fourteen rejected
   queries receive one identical body with no stack, no file path, no provider
   name and no key, and the 404 likewise echoes not even the path that missed.
-  One shape across all four statuses rather than one per status also means
-  T7–T9 branch on `error` alone, and gives T6's 502 its shape before it is
-  written. Tradeoff, stated not hidden: the client cannot learn from the
+  One shape across all four statuses rather than one per status gives T6's 502
+  its shape before it is written, and keeps `error` a stable handle for server
+  logs, contract tests and any future non-browser consumer. It does NOT mean
+  the browser client branches on `error`: it never reads it — see ADR-11, which
+  supersedes this ADR's earlier claim that T7–T9 branch on `error` alone.
+  Tradeoff, stated not hidden: the client cannot learn from the
   response which rule it broke (the code is per status, not per case) and a 502
   says nothing about the upstream cause; both details live in the server log
   only. Rejected: per-case codes or a field list (hands a prober the shape of
@@ -170,3 +195,25 @@ Tooling: Vitest + Supertest + jsdom; Gherkin scenarios kept executable.
   404 and 500 share that limitation, with the chain contract/design → test →
   code. Recorded here rather than fixed: requirements.md carries a pending
   amendment and is the spec-writer's artifact, not the architect's, to change.
+- ADR-11 The browser client refuses a non-2xx on the HTTP STATUS ALONE and
+  never reads a rejected response's body — not `error`, not `message`, not one
+  byte (public/js/api.js, T7). The refusal is by RANGE — anything outside
+  200–299 — not by the four codes ADR-10 declares. Verified, not merely
+  intended: a recording Proxy over the Response across 400, 404, 500, 502, 304,
+  301, 418 and 599 shows `status` as the only property ever read, with json,
+  text, body, arrayBuffer, blob, formData, clone and headers.get untouched even
+  when the body carries a valid envelope. Context: an unread body cannot be
+  echoed, and the rejection the browser sees need not be ours — a captive
+  portal or an interposed proxy can answer JSON carrying any attacker-chosen
+  `error` string, so a client that read a rejected body could put
+  attacker-chosen text onto an object a later layer might render (P5 treats
+  anything off the wire as untrusted data). Refusing by range rather than by
+  list closes the same door from the other side: an interposed cache, proxy or
+  portal response outside the declared four cannot be mistaken for a success,
+  including a 304 whose body is a valid envelope. Tradeoff, stated not hidden:
+  the client cannot tell the proxy's 400 from its 502 (both surface as
+  `code: 'response'`), and a genuine 304 is a failure rather than a cache hit —
+  the endpoint is not declared to answer one, and the visitor's remedy is
+  R3.1's retry either way. ADR-10's `error` codes are unaffected by this: they
+  remain the contract's, and stay meaningful for logs, tooling and contract
+  tests. What changes is only the claim about how the browser consumes them.
