@@ -8,6 +8,7 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
     "test": "vitest run"
   },
   "keywords": [],
